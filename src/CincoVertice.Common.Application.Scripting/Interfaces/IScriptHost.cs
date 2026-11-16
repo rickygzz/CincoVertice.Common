@@ -53,6 +53,13 @@ public interface IScriptHost
     /// <summary>The title of the window the user works in; empty when there is none or it has no title.</summary>
     string GetActiveWindowTitle();
 
+    /// <summary>
+    ///     Brings to the front the window whose title has the text, ignoring case: of those the user can switch to, the
+    ///     one used last. Restored when minimized.
+    /// </summary>
+    /// <returns>Whether there was one.</returns>
+    bool ActivateWindow(string titlePart);
+
     /// <summary>Moves the window the user works in to one of the window zones of its monitor.</summary>
     /// <param name="zone">Which, from 1.</param>
     /// <exception cref="ArgumentException">
@@ -67,4 +74,19 @@ public interface IScriptHost
 
     /// <summary>Shows a notification that does not wait for the user.</summary>
     void Notify(string text);
+
+    /// <summary>The date and time now, local.</summary>
+    DateTime Now { get; }
+
+    /// <summary>Reads a text file, as its byte order mark says, else as UTF-8.</summary>
+    /// <param name="path">A full path, or one in the scripts folder; %VARIABLES% are expanded.</param>
+    /// <exception cref="IOException">It can't be read; the message says why.</exception>
+    /// <exception cref="UnauthorizedAccessException">The user may not read it.</exception>
+    string ReadFile(string path);
+
+    /// <summary>Writes a text file as UTF-8, replacing it, all at once: a failure leaves the old one.</summary>
+    /// <param name="path">As for <see cref="ReadFile"/>; its folder must exist.</param>
+    /// <exception cref="IOException">It can't be written; the message says why.</exception>
+    /// <exception cref="UnauthorizedAccessException">The user may not write it.</exception>
+    void WriteFile(string path, string text);
 }

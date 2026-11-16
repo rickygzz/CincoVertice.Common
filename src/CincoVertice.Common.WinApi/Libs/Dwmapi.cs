@@ -33,6 +33,11 @@ public static partial class Dwmapi
         out RECT pvAttribute,
         int cbAttribute);
 
+    /// <summary>Reads a Desktop Window Manager attribute of a window that is a number, such as DWMWA_CLOAKED.</summary>
+    /// <returns>0 when it worked; an HRESULT error code otherwise.</returns>
+    [LibraryImport("dwmapi.dll")]
+    public static partial int DwmGetWindowAttribute(nint hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
+
     /// <summary>Sets a Desktop Window Manager (DWM) attribute of a window, e.g. a dark title bar.</summary>
     /// <param name="hwnd">The window.</param>
     /// <param name="dwAttribute">Which attribute, a <see cref="DwmWindowAttribute"/>.</param>

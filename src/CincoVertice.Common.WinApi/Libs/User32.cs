@@ -870,6 +870,17 @@ public partial class User32
     [UnmanagedFunctionPointer(CallingConvention.Winapi)]
     public delegate nint LowLevelHookProc(int nCode, nint wParam, nint lParam);
 
+    /// <summary>A function Windows calls for each top-level window, for EnumWindows.</summary>
+    /// <returns>True to go on to the next window.</returns>
+    [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+    public delegate bool EnumWindowsProc(nint hWnd, nint lParam);
+
+    /// <summary>Calls a function for each top-level window, from the top of the Z order down.</summary>
+    /// <returns>False when the function stopped it, or it failed.</returns>
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, nint lParam);
+
     /// <summary>A mouse input, as a low-level hook gets it (MSLLHOOKSTRUCT).</summary>
     [StructLayout(LayoutKind.Sequential)]
     public struct MSLLHOOKSTRUCT

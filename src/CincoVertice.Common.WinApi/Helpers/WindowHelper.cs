@@ -30,11 +30,11 @@ public static class WindowHelper
     }
 
     /// <summary>
-    ///     Brings a window of this application to the foreground and gives it the keyboard focus, even when another
-    ///     application is active, e.g. a dialog opened from a global hotkey. Plain SetForegroundWindow is refused
-    ///     then, so the calling thread briefly shares the input state of the foreground window's thread.
+    ///     Brings a window to the foreground and gives it the keyboard focus, even when another application is
+    ///     active, e.g. a dialog opened from a global hotkey. Plain SetForegroundWindow is refused then, so the
+    ///     calling thread briefly shares the input state of the foreground window's thread.
     /// </summary>
-    /// <param name="windowHandle">A window created by the calling thread.</param>
+    /// <param name="windowHandle">A window of this application, or of another one.</param>
     /// <returns>True when the window is the foreground window afterwards.</returns>
     public static bool ForceForeground(nint windowHandle)
     {
@@ -71,10 +71,12 @@ public static class WindowHelper
     ///     The title of the foreground window, the one the user works in.
     /// </summary>
     /// <returns>The title; empty when no window is in the foreground or it has no title.</returns>
-    public static string GetForegroundWindowTitle()
+    public static string GetForegroundWindowTitle() => GetWindowTitle(WinUser.GetForegroundWindow());
+
+    /// <returns>The window's title; empty for none, or no window.</returns>
+    public static string GetWindowTitle(nint window)
     {
-        nint foreground = WinUser.GetForegroundWindow();
-        int length = foreground == 0 ? 0 : WinUser.GetWindowTextLength(foreground);
+        int length = window == 0 ? 0 : WinUser.GetWindowTextLength(window);
 
         if (length == 0)
         {
@@ -82,10 +84,62 @@ public static class WindowHelper
         }
 
         var title = new StringBuilder(length + 1);
-        WinUser.GetWindowText(foreground, title, title.Capacity);
+        WinUser.GetWindowText(window, title, title.Capacity);
 
         return title.ToString();
     }
+
+    /// <summary>
+    ///     The window the user would switch to by a part of its title, ignoring case: of the windows they move around
+    ///     (<see cref="IsMovableWindow"/>) and see, not cloaked as on another virtual desktop, the first from the top,
+    ///     so the one used last when several match.
+    /// </summary>
+    /// <returns>The window, or 0 for none.</returns>
+    public static nint FindWindowByTitle(string titlePart)
+    {
+        nint found = 0;
+
+        User32.EnumWindows(
+            (window, _) =>
+            {
+                if (IsMovableWindow(window)
+                    && !IsCloaked(window)
+                    && GetWindowTitle(window).Contains(titlePart, StringComparison.OrdinalIgnoreCase))
+                {
+                    found = window;
+
+                    return false;
+                }
+
+                return true;
+            },
+            0);
+
+        return found;
+    }
+
+    /// <summary>
+    ///     Makes a window of any program the one the user works in: restored when minimized, then in front, with the
+    ///     keyboard focus (<see cref="ForceForeground"/>).
+    /// </summary>
+    /// <returns>True when it is the foreground window afterwards.</returns>
+    public static bool BringToFront(nint window)
+    {
+        if (WinUser.IsIconic(window))
+        {
+            WinUser.ShowWindow(window, SW.SW_RESTORE);
+        }
+
+        return ForceForeground(window);
+    }
+
+    /// <summary>Whether Windows hides the window without its being hidden, as on another virtual desktop.</summary>
+    public static bool IsCloaked(nint window) =>
+        Dwmapi.DwmGetWindowAttribute(
+            window,
+            (int)DwmWindowAttribute.DWMWA_CLOAKED,
+            out int cloaked,
+            sizeof(int)) == 0 && cloaked != 0;
 
     /// <summary>
     ///     A top-level window as the user sees it: without the invisible borders of a few pixels that Windows 10 and

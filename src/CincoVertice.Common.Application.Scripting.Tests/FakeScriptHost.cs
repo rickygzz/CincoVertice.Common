@@ -66,7 +66,15 @@ internal sealed class FakeScriptHost : IScriptHost
         Calls.Add($"open: {target}");
     }
 
-    public void Run(string program, string arguments) => Calls.Add($"run: {program} [{arguments}]");
+    public void Run(string program, string arguments)
+    {
+        Calls.Add($"run: {program} [{arguments}]");
+
+        if (WindowOfRun is not null)
+        {
+            Windows.Add(WindowOfRun);
+        }
+    }
 
     public string GetClipboard() => Clipboard;
 
@@ -136,4 +144,32 @@ internal sealed class FakeScriptHost : IScriptHost
     }
 
     public void Notify(string text) => Calls.Add($"notify: {text}");
+
+    public DateTime Now { get; set; } = new(2026, 11, 15, 14, 30, 5);
+
+    /// <summary>The titles of the windows open; activate() finds one by a part of it, ignoring case.</summary>
+    public List<string> Windows { get; } = [];
+
+    /// <summary>The title of the window run() opens, as if the program had started; null for none.</summary>
+    public string? WindowOfRun { get; set; }
+
+    public bool ActivateWindow(string titlePart)
+    {
+        string? window = Windows.FirstOrDefault(title => title.Contains(titlePart, StringComparison.OrdinalIgnoreCase));
+
+        if (window is not null)
+        {
+            Calls.Add($"activate: {window}");
+        }
+
+        return window is not null;
+    }
+
+    /// <summary>The files there are, by path; a missing one can't be read.</summary>
+    public Dictionary<string, string> Files { get; } = [];
+
+    public string ReadFile(string path) =>
+        Files.TryGetValue(path, out string? text) ? text : throw new FileNotFoundException($"Could not find '{path}'.");
+
+    public void WriteFile(string path, string text) => Files[path] = text;
 }

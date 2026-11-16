@@ -25,6 +25,14 @@ public static class BuiltInFunctions
     private const int MaxQuietSeconds = 60 * 60;
     private const int MaxIdleWaitMinutes = 120;
 
+    /// <summary>How date.now() writes the date and time: sortable, and read back by date.format.</summary>
+    public const string DateFormat = "yyyy-MM-dd HH:mm:ss";
+
+    /// <summary>How long window.activateoropen waits for the window of the program it started.</summary>
+    public const int OpenWaitMilliseconds = 10_000;
+
+    private const int OpenCheckMilliseconds = 250;
+
     /// <param name="host">What scripts do on the desktop.</param>
     /// <param name="globals">The global variables.</param>
     /// <param name="argument">What script.argument() returns; empty for none.</param>
@@ -64,11 +72,21 @@ public static class BuiltInFunctions
             new("window.title", 0, 0, _ => Task.FromResult<object>(host.GetActiveWindowTitle())),
             new("window.tozone", 1, 1, a =>
                 Done(() => host.MoveActiveWindowToZone((int)Whole(a, 0, "the zone", 1, MaxZone)))),
+            new("window.activate", 1, 1, a => Value(host.ActivateWindow(TitlePart(a)))),
+            new("window.activateoropen", 2, 3, a => ActivateOrOpenAsync(host, a)),
 
             new("shell.open", 1, 1, a => Done(() => host.Open(a.Text(0)))),
             new("shell.run", 1, 2, a => Done(() => host.Run(a.Text(0), a.Text(1, string.Empty)))),
 
             new("tray.notify", 1, 1, a => Done(() => host.Notify(a.Text(0)))),
+
+            // file: text files, in the scripts folder unless the path is full
+            new("file.read", 1, 1, a => Value(host.ReadFile(FilePath(a)))),
+            new("file.write", 2, 2, a => Done(() => host.WriteFile(FilePath(a), a.Text(1)))),
+
+            // date: now, as text, and any date written as you like
+            new("date.now", 0, 0, _ => Value(host.Now.ToString(DateFormat, CultureInfo.InvariantCulture))),
+            new("date.format", 1, 2, a => Value(FormatDate(host, a))),
 
             // waitidle(cpu, disk, seconds, minutes): true once both stay at or under their percent for the seconds;
             // false when the minutes run out first
@@ -268,6 +286,86 @@ public static class BuiltInFunctions
         }
 
         return false;
+    }
+
+    // What window.activate looks for: an empty text would match any window
+    private static string TitlePart(ScriptArguments a)
+    {
+        string title = a.Text(0);
+
+        return title.Trim().Length > 0 ? title : throw a.Error("the title is empty; give a part of the window's title");
+    }
+
+    private static string FilePath(ScriptArguments a)
+    {
+        string path = a.Text(0).Trim();
+
+        return path.Length > 0 ? path : throw a.Error("the file name is empty");
+    }
+
+    /// <summary>
+    ///     Brings the window to the front, or starts the program and waits for its window, up to
+    ///     <see cref="OpenWaitMilliseconds"/>, to bring that to the front.
+    /// </summary>
+    /// <returns>Whether a window with the title is in front: false when the program showed none in time.</returns>
+    private static async Task<object> ActivateOrOpenAsync(IScriptHost host, ScriptArguments a)
+    {
+        string title = TitlePart(a);
+
+        if (host.ActivateWindow(title))
+        {
+            return true;
+        }
+
+        host.Run(a.Text(1), a.Text(2, string.Empty));
+
+        for (int waited = 0; waited < OpenWaitMilliseconds; waited += OpenCheckMilliseconds)
+        {
+            await host.WaitAsync(OpenCheckMilliseconds);
+
+            if (host.ActivateWindow(title))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    ///     date.format(format) writes now; date.format(date, format) a date such as date.now() gives. The format is
+    ///     .NET's (yyyy, MM, dd, HH, mm, ss, dddd...), with the names of months and days in the user's language.
+    /// </summary>
+    private static string FormatDate(IScriptHost host, ScriptArguments a)
+    {
+        DateTime date = host.Now;
+        string format = a.Text(0);
+
+        if (a.Count == 2)
+        {
+            string text = a.Text(0).Trim();
+            format = a.Text(1);
+
+            if (!DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out date)
+                && !DateTime.TryParse(text, CultureInfo.CurrentCulture, DateTimeStyles.AllowWhiteSpaces, out date))
+            {
+                throw a.Error($"'{text}' is not a date; write it as date.now() does, e.g. 2026-11-15 14:30");
+            }
+        }
+
+        if (format.Length == 0)
+        {
+            throw a.Error("the format is empty, e.g. \"yyyy-MM-dd\"");
+        }
+
+        try
+        {
+            return date.ToString(format, CultureInfo.CurrentCulture);
+        }
+        catch (FormatException)
+        {
+            throw a.Error($"'{format}' is not a date format, e.g. \"yyyy-MM-dd HH:mm\"");
+        }
     }
 
     private static decimal Whole(ScriptArguments a, int index, string what, int min, int max)

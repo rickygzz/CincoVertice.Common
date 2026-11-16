@@ -350,4 +350,121 @@ public class ScriptEngineTests
         Assert.Equal("shell.open(): The system cannot find the file specified.", error.Message);
         Assert.Equal("Line 2, column 3: shell.open(): The system cannot find the file specified.", error.Description);
     }
+
+    [Fact]
+    public async Task RunAsync_ActivatesAWindow_ByAPartOfItsTitle_AndSaysWhetherThereWasOne()
+    {
+        // Arrange
+        _host.Windows.Add("Inbox - Outlook");
+
+        // Act
+        var calls = await RunAsync(
+            "dialog.message(text(window.activate(\"outlook\")))\ndialog.message(text(window.activate(\"Teams\")))");
+
+        // Assert
+        Assert.Equal(["activate: Inbox - Outlook", "say: true", "say: false"], calls);
+    }
+
+    [Fact]
+    public async Task RunAsync_ActivateOrOpen_ActivatesAWindowOpen_WithoutStartingTheProgram()
+    {
+        // Arrange
+        _host.Windows.Add("notes.txt - Notepad");
+
+        // Act
+        var calls = await RunAsync("window.activateoropen(\"Notepad\", \"notepad.exe\")");
+
+        // Assert
+        Assert.Equal(["activate: notes.txt - Notepad"], calls);
+    }
+
+    [Fact]
+    public async Task RunAsync_ActivateOrOpen_StartsTheProgram_AndActivatesItsWindowOnceItShows()
+    {
+        // Arrange
+        _host.WindowOfRun = "Untitled - Notepad";
+
+        // Act
+        var calls = await RunAsync(
+            "dialog.message(text(window.activateoropen(\"Notepad\", \"notepad.exe\", \"C:\\\\notes.txt\")))");
+
+        // Assert
+        Assert.Equal(
+            ["run: notepad.exe [C:\\notes.txt]", "wait: 250", "activate: Untitled - Notepad", "say: true"],
+            calls);
+    }
+
+    [Fact]
+    public async Task RunAsync_ActivateOrOpen_GivesUp_WhenNoWindowShowsInTime()
+    {
+        // Act
+        var calls = await RunAsync("dialog.message(text(window.activateoropen(\"Notepad\", \"notepad.exe\")))");
+
+        // Assert: it waited 10 seconds, a quarter of a second at a time
+        Assert.Equal(40, calls.Count(call => call == "wait: 250"));
+        Assert.Equal("say: false", calls[^1]);
+    }
+
+    [Theory]
+    [InlineData("window.activate(\"  \")", "window.activate(): the title is empty")]
+    [InlineData("window.activateoropen(\"\", \"notepad.exe\")", "window.activateoropen(): the title is empty")]
+    public async Task RunAsync_ActivatingAnEmptyTitle_IsAnError(string script, string message)
+    {
+        // Act
+        var error = await Assert.ThrowsAsync<ScriptException>(() => RunAsync(script));
+
+        // Assert
+        Assert.Contains(message, error.Message);
+    }
+
+    [Fact]
+    public async Task RunAsync_WritesAFile_AndReadsItBack()
+    {
+        // Act
+        var calls = await RunAsync(
+            "file.write(\"notes.txt\", \"line 1\\nline 2\")\ndialog.message(file.read(\"notes.txt\"))");
+
+        // Assert
+        Assert.Equal("line 1\nline 2", _host.Files["notes.txt"]);
+        Assert.Equal(["say: line 1\nline 2"], calls);
+    }
+
+    [Theory]
+    [InlineData("file.read(\"missing.txt\")", "file.read(): Could not find 'missing.txt'.")]
+    [InlineData("file.write(\" \", \"x\")", "file.write(): the file name is empty")]
+    public async Task RunAsync_AFileThatCantBeRead_IsAnError(string script, string message)
+    {
+        // Act
+        var error = await Assert.ThrowsAsync<ScriptException>(() => RunAsync(script));
+
+        // Assert
+        Assert.Contains(message, error.Message);
+    }
+
+    [Theory]
+    [InlineData("date.now()", "2026-11-15 14:30:05")]
+    [InlineData("date.format(\"yyyy/MM/dd\")", "2026/11/15")]
+    [InlineData("date.format(date.now(), \"HH:mm\")", "14:30")]
+    [InlineData("date.format(\"2026-01-02\", \"dd.MM.yyyy\")", "02.01.2026")]
+    [InlineData("date.format(\"2026-01-02 08:05\", \"H:mm\")", "8:05")]
+    public async Task RunAsync_WritesDates(string expression, string expected)
+    {
+        // Act
+        var calls = await RunAsync($"dialog.message({expression})");
+
+        // Assert
+        Assert.Equal([$"say: {expected}"], calls);
+    }
+
+    [Theory]
+    [InlineData("date.format(\"someday\", \"yyyy\")", "date.format(): 'someday' is not a date")]
+    [InlineData("date.format(\"\")", "date.format(): the format is empty")]
+    public async Task RunAsync_ADateThatCantBeRead_IsAnError(string script, string message)
+    {
+        // Act
+        var error = await Assert.ThrowsAsync<ScriptException>(() => RunAsync(script));
+
+        // Assert
+        Assert.Contains(message, error.Message);
+    }
 }
