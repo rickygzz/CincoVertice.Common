@@ -711,6 +711,12 @@ public partial class User32
     ///     True when it worked; false otherwise, e.g. with ERROR_ACCESS_DENIED for a window of a program that runs as
     ///     administrator, when the caller doesn't.
     /// </returns>
+    /// <summary>For SetWindowPos's hWndInsertAfter: above every window that isn't on top, and kept there.</summary>
+    public const nint HWND_TOPMOST = -1;
+
+    /// <summary>For SetWindowPos's hWndInsertAfter: no longer kept on top, just above the windows that aren't.</summary>
+    public const nint HWND_NOTOPMOST = -2;
+
     [LibraryImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool SetWindowPos(

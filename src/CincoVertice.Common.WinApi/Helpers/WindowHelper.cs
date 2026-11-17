@@ -133,6 +133,24 @@ public static class WindowHelper
         return ForceForeground(window);
     }
 
+    /// <summary>Whether the window stays on top of the windows that don't.</summary>
+    public static bool IsTopMost(nint window) =>
+        (User32.GetWindowLongPtr(window, User32.GWL_EXSTYLE) & (long)WS.WS_EX_TOPMOST) != 0;
+
+    /// <summary>Keeps a window of any program on top of the others, or no longer, without activating it.</summary>
+    /// <returns>True when Windows did it; a program run as administrator refuses one that isn't.</returns>
+    public static bool SetTopMost(nint window, bool isTopMost) =>
+        User32.SetWindowPos(
+            window,
+            isTopMost ? User32.HWND_TOPMOST : User32.HWND_NOTOPMOST,
+            0,
+            0,
+            0,
+            0,
+            User32.SetWindowPosFlags.SWP_NOMOVE | User32.SetWindowPosFlags.SWP_NOSIZE
+                | User32.SetWindowPosFlags.SWP_NOACTIVATE)
+        && IsTopMost(window) == isTopMost;
+
     /// <summary>Whether Windows hides the window without its being hidden, as on another virtual desktop.</summary>
     public static bool IsCloaked(nint window) =>
         Dwmapi.DwmGetWindowAttribute(

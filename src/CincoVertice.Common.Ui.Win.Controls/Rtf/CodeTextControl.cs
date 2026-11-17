@@ -197,6 +197,37 @@ public class CodeTextControl : RichTextBox
         }
     }
 
+    /// <summary>
+    ///     What to show when the pointer rests on a character, given its index in the text; null for nothing. The marks'
+    ///     messages come first.
+    /// </summary>
+    [Browsable(false)]
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public Func<int, string?>? HoverText { get; set; }
+
+    /// <summary>What <see cref="HoverText"/> says of the character at a point; null when it's on none.</summary>
+    public string? HoverTextAt(Point point)
+    {
+        if (HoverText is null || point.X < _gutterWidth || TextLength == 0)
+        {
+            return null;
+        }
+
+        int index = GetCharIndexFromPosition(point);
+        string text = Text;
+
+        if (index >= text.Length || text[index] is '\n' or '\r')
+        {
+            return null;
+        }
+
+        // Past the end of a line, the nearest character is its last one: only a point on it counts
+        Point start = GetPositionFromCharIndex(index);
+        int width = TextRenderer.MeasureText(text[index].ToString(), Font, Size.Empty, TextFormatFlags.NoPadding).Width;
+
+        return point.X >= start.X && point.X <= start.X + width * _zoom + 1 ? HoverText(index) : null;
+    }
+
     /// <summary>The message of the marks at a point of the control, or null when there are none.</summary>
     public string? MessageAt(Point point)
     {
@@ -394,7 +425,7 @@ public class CodeTextControl : RichTextBox
     {
         base.OnMouseMove(e);
 
-        string? message = MessageAt(e.Location);
+        string? message = MessageAt(e.Location) ?? HoverTextAt(e.Location);
 
         if (message != _shownMessage)
         {

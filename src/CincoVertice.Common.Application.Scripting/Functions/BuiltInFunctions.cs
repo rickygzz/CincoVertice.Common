@@ -74,6 +74,7 @@ public static class BuiltInFunctions
                 Done(() => host.MoveActiveWindowToZone((int)Whole(a, 0, "the zone", 1, MaxZone)))),
             new("window.activate", 1, 1, a => Value(host.ActivateWindow(TitlePart(a)))),
             new("window.activateoropen", 2, 3, a => ActivateOrOpenAsync(host, a)),
+            new("window.ontop", 0, 1, a => Value(host.SetActiveWindowOnTop(a.Count == 0 ? null : OnOff(a)))),
 
             new("shell.open", 1, 1, a => Done(() => host.Open(a.Text(0)))),
             new("shell.run", 1, 2, a => Done(() => host.Run(a.Text(0), a.Text(1, string.Empty)))),
@@ -83,6 +84,8 @@ public static class BuiltInFunctions
             // file: text files, in the scripts folder unless the path is full
             new("file.read", 1, 1, a => Value(host.ReadFile(FilePath(a)))),
             new("file.write", 2, 2, a => Done(() => host.WriteFile(FilePath(a), a.Text(1)))),
+            new("file.append", 2, 2, a => Done(() => host.AppendFile(FilePath(a), a.Text(1)))),
+            new("file.exists", 1, 1, a => Value(host.FileExists(FilePath(a)))),
 
             // date: now, as text, and any date written as you like
             new("date.now", 0, 0, _ => Value(host.Now.ToString(DateFormat, CultureInfo.InvariantCulture))),
@@ -295,6 +298,9 @@ public static class BuiltInFunctions
 
         return title.Trim().Length > 0 ? title : throw a.Error("the title is empty; give a part of the window's title");
     }
+
+    private static bool OnOff(ScriptArguments a) =>
+        a.Value(0) is bool isOn ? isOn : throw a.Error("give true or false, or nothing to switch it");
 
     private static string FilePath(ScriptArguments a)
     {

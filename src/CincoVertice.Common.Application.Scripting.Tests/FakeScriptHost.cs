@@ -172,4 +172,25 @@ internal sealed class FakeScriptHost : IScriptHost
         Files.TryGetValue(path, out string? text) ? text : throw new FileNotFoundException($"Could not find '{path}'.");
 
     public void WriteFile(string path, string text) => Files[path] = text;
+
+    public void AppendFile(string path, string text) =>
+        Files[path] = Files.GetValueOrDefault(path, string.Empty) + text;
+
+    public bool FileExists(string path) => Files.ContainsKey(path);
+
+    /// <summary>Whether the active window is on top; with no active window title, there's no window.</summary>
+    public bool IsActiveWindowOnTop { get; set; }
+
+    public bool SetActiveWindowOnTop(bool? isOnTop)
+    {
+        if (ActiveWindowTitle.Length == 0)
+        {
+            throw new ArgumentException("there's no window to keep on top.");
+        }
+
+        IsActiveWindowOnTop = isOnTop ?? !IsActiveWindowOnTop;
+        Calls.Add($"ontop: {IsActiveWindowOnTop}");
+
+        return IsActiveWindowOnTop;
+    }
 }

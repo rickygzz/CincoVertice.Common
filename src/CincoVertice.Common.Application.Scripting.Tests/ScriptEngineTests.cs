@@ -467,4 +467,49 @@ public class ScriptEngineTests
         // Assert
         Assert.Contains(message, error.Message);
     }
+
+    [Fact]
+    public async Task RunAsync_AppendsToAFile_CreatingIt_AndTellsWhetherOneIsThere()
+    {
+        // Act
+        var calls = await RunAsync(
+            "dialog.message(text(file.exists(\"log.txt\")))\n"
+            + "file.append(\"log.txt\", \"one\\n\")\nfile.append(\"log.txt\", \"two\\n\")\n"
+            + "dialog.message(text(file.exists(\"log.txt\")))");
+
+        // Assert
+        Assert.Equal("one\ntwo\n", _host.Files["log.txt"]);
+        Assert.Equal(["say: false", "say: true"], calls);
+    }
+
+    [Fact]
+    public async Task RunAsync_KeepsTheActiveWindowOnTop_SwitchingWithNothing_AndSettingWithTrueOrFalse()
+    {
+        // Arrange
+        _host.ActiveWindowTitle = "Notes - Notepad";
+
+        // Act
+        var calls = await RunAsync(
+            "dialog.message(text(window.ontop()))\nwindow.ontop()\nwindow.ontop(true)\nwindow.ontop(false)");
+
+        // Assert
+        Assert.Equal(
+            ["ontop: True", "say: true", "ontop: False", "ontop: True", "ontop: False"],
+            calls);
+    }
+
+    [Theory]
+    [InlineData("window.ontop(\"yes\")", "window.ontop(): give true or false, or nothing to switch it")]
+    [InlineData("window.ontop()", "window.ontop(): there's no window to keep on top.")]
+    public async Task RunAsync_OnTop_OfWhatCantBe_IsAnError(string script, string message)
+    {
+        // Arrange: no active window for the second
+        _host.ActiveWindowTitle = script.Contains("yes") ? "Notepad" : string.Empty;
+
+        // Act
+        var error = await Assert.ThrowsAsync<ScriptException>(() => RunAsync(script));
+
+        // Assert
+        Assert.Contains(message, error.Message);
+    }
 }

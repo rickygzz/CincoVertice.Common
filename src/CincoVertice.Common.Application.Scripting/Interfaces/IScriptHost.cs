@@ -60,6 +60,12 @@ public interface IScriptHost
     /// <returns>Whether there was one.</returns>
     bool ActivateWindow(string titlePart);
 
+    /// <summary>Keeps the window the user works in on top of the others, or no longer.</summary>
+    /// <param name="isOnTop">Which; null to switch it.</param>
+    /// <returns>Whether it is on top afterwards.</returns>
+    /// <exception cref="ArgumentException">No window to change, or Windows refused; the message says why.</exception>
+    bool SetActiveWindowOnTop(bool? isOnTop);
+
     /// <summary>Moves the window the user works in to one of the window zones of its monitor.</summary>
     /// <param name="zone">Which, from 1.</param>
     /// <exception cref="ArgumentException">
@@ -89,4 +95,14 @@ public interface IScriptHost
     /// <exception cref="IOException">It can't be written; the message says why.</exception>
     /// <exception cref="UnauthorizedAccessException">The user may not write it.</exception>
     void WriteFile(string path, string text);
+
+    /// <summary>Adds text at the end of a text file, as UTF-8; a file that isn't there is created.</summary>
+    /// <param name="path">As for <see cref="ReadFile"/>; its folder must exist.</param>
+    /// <exception cref="IOException">It can't be written; the message says why.</exception>
+    /// <exception cref="UnauthorizedAccessException">The user may not write it.</exception>
+    void AppendFile(string path, string text);
+
+    /// <summary>Whether there's a file at the path; a folder isn't one.</summary>
+    /// <param name="path">As for <see cref="ReadFile"/>.</param>
+    bool FileExists(string path);
 }
