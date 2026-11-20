@@ -123,6 +123,16 @@ internal sealed class FakeScriptHost : IScriptHost
         Calls.Add($"tozone: {zone}");
     }
 
+    public void MoveActiveWindowToPointer()
+    {
+        if (ActiveWindowTitle.Length == 0)
+        {
+            throw new ArgumentException("There's no window to move.");
+        }
+
+        Calls.Add("tomouse");
+    }
+
     public Task WaitAsync(int milliseconds)
     {
         Calls.Add($"wait: {milliseconds}");

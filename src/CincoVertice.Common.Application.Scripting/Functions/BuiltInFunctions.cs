@@ -72,6 +72,7 @@ public static class BuiltInFunctions
             new("window.title", 0, 0, _ => Task.FromResult<object>(host.GetActiveWindowTitle())),
             new("window.tozone", 1, 1, a =>
                 Done(() => host.MoveActiveWindowToZone((int)Whole(a, 0, "the zone", 1, MaxZone)))),
+            new("window.tomouse", 0, 0, _ => Done(host.MoveActiveWindowToPointer)),
             new("window.activate", 1, 1, a => Value(host.ActivateWindow(TitlePart(a)))),
             new("window.activateoropen", 2, 3, a => ActivateOrOpenAsync(host, a)),
             new("window.ontop", 0, 1, a => Value(host.SetActiveWindowOnTop(a.Count == 0 ? null : OnOff(a)))),

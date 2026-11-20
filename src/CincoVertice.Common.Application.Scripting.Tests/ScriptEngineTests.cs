@@ -185,6 +185,29 @@ public class ScriptEngineTests
         Assert.Contains(message, error.Message);
     }
 
+    [Fact]
+    public async Task RunAsync_MovesTheActiveWindowToTheMousePointersMonitor()
+    {
+        // Arrange
+        _host.ActiveWindowTitle = "Notes - Notepad";
+
+        // Act
+        var calls = await RunAsync("window.tomouse()");
+
+        // Assert
+        Assert.Equal(["tomouse"], calls);
+    }
+
+    [Fact]
+    public async Task RunAsync_ToMouse_WithNoWindow_IsAnError()
+    {
+        // Act
+        var error = await Assert.ThrowsAsync<ScriptException>(() => RunAsync("window.tomouse()"));
+
+        // Assert
+        Assert.Contains("window.tomouse(): There's no window to move.", error.Message);
+    }
+
     [Theory]
     [InlineData("Bold text", new[] { "paste: Bold text" })]
     [InlineData("", new string[0])]

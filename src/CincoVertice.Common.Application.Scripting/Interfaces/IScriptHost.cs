@@ -73,6 +73,13 @@ public interface IScriptHost
     /// </exception>
     void MoveActiveWindowToZone(int zone);
 
+    /// <summary>
+    ///     Moves the window the user works in to the monitor the mouse pointer is on, at the same place in it; nothing
+    ///     when it's there already.
+    /// </summary>
+    /// <exception cref="ArgumentException">No window to move, or Windows refused; the message says why.</exception>
+    void MoveActiveWindowToPointer();
+
     Task WaitAsync(int milliseconds);
 
     /// <summary>Measures how busy the computer is over the next milliseconds, which it waits.</summary>
