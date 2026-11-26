@@ -69,13 +69,38 @@ public static class BuiltInFunctions
                 return ScriptValue.Nothing;
             }),
 
-            new("window.title", 0, 0, _ => Task.FromResult<object>(host.GetActiveWindowTitle())),
+            // title() of the active window, title(w) of a window process.window() or window.find() gave
+            new("window.title", 0, 1, a => Value(a.Count == 0
+                ? host.GetActiveWindowTitle()
+                : host.GetWindowTitle(WindowOf(a, 0)))),
             new("window.tozone", 1, 1, a =>
                 Done(() => host.MoveActiveWindowToZone((int)Whole(a, 0, "the zone", 1, MaxZone)))),
             new("window.tomouse", 0, 0, _ => Done(host.MoveActiveWindowToPointer)),
-            new("window.activate", 1, 1, a => Value(host.ActivateWindow(TitlePart(a)))),
+            // activate("Notepad") by a part of its title, or activate(w) a window's number
+            new("window.activate", 1, 1, a => Value(a.Value(0) is decimal
+                ? host.ActivateWindow(WindowOf(a, 0))
+                : host.ActivateWindow(TitlePart(a)))),
             new("window.activateoropen", 2, 3, a => ActivateOrOpenAsync(host, a)),
-            new("window.ontop", 0, 1, a => Value(host.SetActiveWindowOnTop(a.Count == 0 ? null : OnOff(a)))),
+            new("window.ontop", 0, 2, a => Value(OnTop(host, a))),
+
+            // A window is a number, its handle: kept in a variable, or with global.set between runs
+            new("window.find", 1, 1, a => Value(host.FindWindow(TitlePart(a)))),
+            new("window.active", 0, 0, _ => Value(host.GetActiveWindow())),
+            new("window.state", 1, 1, a =>
+                Value(host.GetWindowState(WindowOf(a, 0)).ToString().ToLowerInvariant())),
+            new("window.hide", 1, 1, a => Change(host, a, ScriptWindowChange.Hide)),
+            new("window.show", 1, 1, a => Change(host, a, ScriptWindowChange.Show)),
+            new("window.minimize", 1, 1, a => Change(host, a, ScriptWindowChange.Minimize)),
+            new("window.maximize", 1, 1, a => Change(host, a, ScriptWindowChange.Maximize)),
+            new("window.restore", 1, 1, a => Change(host, a, ScriptWindowChange.Restore)),
+            new("window.close", 1, 1, a => Change(host, a, ScriptWindowChange.Close)),
+
+            // process: programs running, by the name of their exe
+            new("process.isrunning", 1, 1, a => Value(host.IsProcessRunning(ProcessName(a)))),
+            new("process.window", 1, 1, a =>
+                Value(host.GetProcessWindows(ProcessName(a)).FirstOrDefault())),
+            new("process.windows", 1, 1, a => Value(host.GetProcessWindows(ProcessName(a))
+                .Select(window => (object)(decimal)window).ToList().AsReadOnly())),
 
             new("shell.open", 1, 1, a => Done(() => host.Open(a.Text(0)))),
             new("shell.run", 1, 2, a => Done(() => host.Run(a.Text(0), a.Text(1, string.Empty)))),
@@ -139,6 +164,8 @@ public static class BuiltInFunctions
     private static Task<object> Value(object value) => Task.FromResult(value);
 
     private static Task<object> Value(int value) => Task.FromResult<object>((decimal)value);
+
+    private static Task<object> Value(long value) => Task.FromResult<object>((decimal)value);
 
     private static Task<object> Done(Action action)
     {
@@ -300,8 +327,71 @@ public static class BuiltInFunctions
         return title.Trim().Length > 0 ? title : throw a.Error("the title is empty; give a part of the window's title");
     }
 
-    private static bool OnOff(ScriptArguments a) =>
-        a.Value(0) is bool isOn ? isOn : throw a.Error("give true or false, or nothing to switch it");
+    private static bool OnOff(ScriptArguments a, int index) =>
+        a.Value(index) is bool isOn ? isOn : throw a.Error("give true or false, or nothing to switch it");
+
+    /// <summary>
+    ///     ontop() and ontop(true) change the active window; ontop(w) and ontop(w, true) the window with that number.
+    /// </summary>
+    private static bool OnTop(IScriptHost host, ScriptArguments a)
+    {
+        if (a.Count == 0 || a.Value(0) is bool)
+        {
+            return host.SetActiveWindowOnTop(a.Count == 0 ? null : OnOff(a, 0));
+        }
+
+        if (a.Value(0) is not decimal)
+        {
+            throw a.Error(
+                "give true or false, or nothing to switch it; first a window's number, as process.window() gives, "
+                + "to change that window");
+        }
+
+        return host.SetWindowOnTop(WindowOf(a, 0), a.Count == 1 ? null : OnOff(a, 1));
+    }
+
+    /// <summary>
+    ///     A window's number, as process.window(), window.find() and window.active() give. 0 is none, which they give
+    ///     when they find nothing, so it's refused: a script that goes on with it has a mistake to show.
+    /// </summary>
+    private static long WindowOf(ScriptArguments a, int index)
+    {
+        if (a.Value(index) is not decimal number)
+        {
+            throw a.Error(
+                $"argument {index + 1} must be a window's number, as process.window() or window.find() gives, "
+                + $"not {ScriptValue.Describe(a.Value(index))}");
+        }
+
+        if (number == 0)
+        {
+            throw a.Error("the window is 0, which is none: process.window() and window.find() give 0 when they "
+                + "find nothing, so check for it first");
+        }
+
+        if (number < 0 || number > long.MaxValue || number != decimal.Truncate(number))
+        {
+            throw a.Error($"{number} is not a window's number");
+        }
+
+        return (long)number;
+    }
+
+    private static async Task<object> Change(IScriptHost host, ScriptArguments a, ScriptWindowChange change) =>
+        await host.ChangeWindowAsync(WindowOf(a, 0), change);
+
+    // A program's name, as Task Manager's Details tab shows it, with or without .exe
+    private static string ProcessName(ScriptArguments a)
+    {
+        string name = a.Text(0).Trim();
+
+        if (name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        {
+            name = name[..^4];
+        }
+
+        return name.Length > 0 ? name : throw a.Error("the program's name is empty, e.g. \"notepad\"");
+    }
 
     private static string FilePath(ScriptArguments a)
     {

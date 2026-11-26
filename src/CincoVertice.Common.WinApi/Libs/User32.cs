@@ -780,6 +780,26 @@ public partial class User32
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool IsWindowVisible(nint hWnd);
 
+    /// <summary>Whether the handle is of a window that exists, of any program.</summary>
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool IsWindow(nint hWnd);
+
+    /// <summary>
+    ///     Shows, hides, minimizes, maximizes or restores a window without waiting for it, so a program that doesn't
+    ///     respond can't block the caller.
+    /// </summary>
+    /// <returns>Whether the change was started.</returns>
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool ShowWindowAsync(nint hWnd, SW nCmdShow);
+
+    /// <summary>Puts a message in the queue of the window's thread and returns without waiting for it.</summary>
+    /// <returns>Whether it was put there.</returns>
+    [LibraryImport("user32.dll", EntryPoint = "PostMessageW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool PostMessage(nint hWnd, WM msg, nint wParam, nint lParam);
+
     /// <summary>The desktop's window, behind every other.</summary>
     [LibraryImport("user32.dll")]
     public static partial nint GetShellWindow();

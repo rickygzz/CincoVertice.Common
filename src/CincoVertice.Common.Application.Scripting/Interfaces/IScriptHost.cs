@@ -66,6 +66,48 @@ public interface IScriptHost
     /// <exception cref="ArgumentException">No window to change, or Windows refused; the message says why.</exception>
     bool SetActiveWindowOnTop(bool? isOnTop);
 
+    /// <summary>Whether a program with the name, as "notepad" or "notepad.exe", ignoring case, is running.</summary>
+    bool IsProcessRunning(string processName);
+
+    /// <summary>
+    ///     The windows of the programs running with the name, as "notepad" or "notepad.exe", ignoring case: first those
+    ///     the user can switch to, the one used last first, then those hidden.
+    /// </summary>
+    /// <returns>Each window's number, a handle that stays the same until it closes; empty for none.</returns>
+    IReadOnlyList<long> GetProcessWindows(string processName);
+
+    /// <summary>
+    ///     The window whose title has the text, ignoring case: as <see cref="ActivateWindow(string)"/> finds it, or
+    ///     else a hidden one.
+    /// </summary>
+    /// <returns>Its number, or 0 for none.</returns>
+    long FindWindow(string titlePart);
+
+    /// <summary>The number of the window the user works in, or 0 for none.</summary>
+    long GetActiveWindow();
+
+    ScriptWindowState GetWindowState(long window);
+
+    /// <summary>
+    ///     Hides, shows, minimizes, maximizes, restores or closes the window. Waits a little for its program to do it,
+    ///     so the state read next is the new one, but never for a program that doesn't respond, nor for one closing.
+    /// </summary>
+    /// <returns>False when the window is closed, or Windows refused.</returns>
+    Task<bool> ChangeWindowAsync(long window, ScriptWindowChange change);
+
+    /// <summary>Makes the window the one the user works in: shown, restored when minimized, in front.</summary>
+    /// <returns>Whether it is in front afterwards: false when it's closed.</returns>
+    bool ActivateWindow(long window);
+
+    /// <returns>The window's title; empty when it has none or is closed.</returns>
+    string GetWindowTitle(long window);
+
+    /// <summary>Keeps the window on top of the others, or no longer.</summary>
+    /// <param name="isOnTop">Which; null to switch it.</param>
+    /// <returns>Whether it is on top afterwards.</returns>
+    /// <exception cref="ArgumentException">The window is closed, or Windows refused; the message says why.</exception>
+    bool SetWindowOnTop(long window, bool? isOnTop);
+
     /// <summary>Moves the window the user works in to one of the window zones of its monitor.</summary>
     /// <param name="zone">Which, from 1.</param>
     /// <exception cref="ArgumentException">

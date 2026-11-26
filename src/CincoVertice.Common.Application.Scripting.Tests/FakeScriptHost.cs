@@ -203,4 +203,94 @@ internal sealed class FakeScriptHost : IScriptHost
 
         return IsActiveWindowOnTop;
     }
+
+    /// <summary>The windows by number, in the order process.windows() gives them; a closed one is left out.</summary>
+    public Dictionary<long, FakeWindow> NumberedWindows { get; } = [];
+
+    /// <summary>The number window.active() gives.</summary>
+    public long ActiveWindow { get; set; }
+
+    public bool IsProcessRunning(string processName) =>
+        NumberedWindows.Values.Any(window => Is(window, processName));
+
+    public IReadOnlyList<long> GetProcessWindows(string processName) =>
+        [.. NumberedWindows.Where(pair => Is(pair.Value, processName)).Select(pair => pair.Key)];
+
+    public long FindWindow(string titlePart) => NumberedWindows
+        .FirstOrDefault(pair => pair.Value.Title.Contains(titlePart, StringComparison.OrdinalIgnoreCase)).Key;
+
+    public long GetActiveWindow() => ActiveWindow;
+
+    public ScriptWindowState GetWindowState(long window) =>
+        NumberedWindows.TryGetValue(window, out FakeWindow? shown) ? shown.State : ScriptWindowState.Closed;
+
+    public Task<bool> ChangeWindowAsync(long window, ScriptWindowChange change) =>
+        Task.FromResult(ChangeWindow(window, change));
+
+    private bool ChangeWindow(long window, ScriptWindowChange change)
+    {
+        if (!NumberedWindows.TryGetValue(window, out FakeWindow? changed))
+        {
+            return false;
+        }
+
+        Calls.Add($"{change.ToString().ToLowerInvariant()}: {window}");
+
+        switch (change)
+        {
+            case ScriptWindowChange.Close:
+                NumberedWindows.Remove(window);
+                break;
+            case ScriptWindowChange.Hide:
+                changed.State = ScriptWindowState.Hidden;
+                break;
+            case ScriptWindowChange.Show:
+                changed.State = ScriptWindowState.Normal;
+                break;
+            case ScriptWindowChange.Minimize:
+                changed.State = ScriptWindowState.Minimized;
+                break;
+            case ScriptWindowChange.Maximize:
+                changed.State = ScriptWindowState.Maximized;
+                break;
+            default:
+                changed.State = ScriptWindowState.Normal;
+                break;
+        }
+
+        return true;
+    }
+
+    public bool ActivateWindow(long window)
+    {
+        if (!NumberedWindows.TryGetValue(window, out FakeWindow? activated))
+        {
+            return false;
+        }
+
+        activated.State = ScriptWindowState.Normal;
+        ActiveWindow = window;
+        Calls.Add($"activate: {window}");
+
+        return true;
+    }
+
+    public string GetWindowTitle(long window) =>
+        NumberedWindows.TryGetValue(window, out FakeWindow? shown) ? shown.Title : string.Empty;
+
+    public bool SetWindowOnTop(long window, bool? isOnTop)
+    {
+        if (!NumberedWindows.TryGetValue(window, out FakeWindow? changed))
+        {
+            throw new ArgumentException("the window is closed.");
+        }
+
+        changed.IsOnTop = isOnTop ?? !changed.IsOnTop;
+        Calls.Add($"ontop: {window} {changed.IsOnTop}");
+
+        return changed.IsOnTop;
+    }
+
+    private static bool Is(FakeWindow window, string processName) =>
+        string.Equals(window.Process, processName, StringComparison.OrdinalIgnoreCase);
 }

@@ -535,4 +535,114 @@ public class ScriptEngineTests
         // Assert
         Assert.Contains(message, error.Message);
     }
+
+    [Fact]
+    public async Task RunAsync_ProcessWindow_InAVariable_IsHiddenShownMinimizedAndKeptOnTop()
+    {
+        // Arrange
+        _host.NumberedWindows[7] = new FakeWindow("Notes - Notepad", "notepad");
+        string script =
+            "if process.isrunning(\"Notepad.exe\")\n"
+            + "    w = process.window(\"notepad\")\n"
+            + "    window.hide(w)\n"
+            + "    dialog.message(window.state(w))\n"
+            + "    window.show(w)\n"
+            + "    window.minimize(w)\n"
+            + "    dialog.message(window.state(w))\n"
+            + "    window.ontop(w, true)\n"
+            + "    window.activate(w)\n"
+            + "    dialog.message(window.title(w) + \" \" + window.state(w))\n"
+            + "end\n";
+
+        // Act
+        var calls = await RunAsync(script);
+
+        // Assert
+        Assert.Equal(
+            [
+                "hide: 7", "say: hidden", "show: 7", "minimize: 7", "say: minimized", "ontop: 7 True",
+                "activate: 7", "say: Notes - Notepad normal",
+            ],
+            calls);
+    }
+
+    [Fact]
+    public async Task RunAsync_ProcessWindow_OfAProgramNotRunning_IsZero_AndNotRunning()
+    {
+        // Act
+        var calls = await RunAsync(
+            "dialog.message(text(process.window(\"notepad\")))\n"
+            + "dialog.message(text(process.isrunning(\"notepad\")))\n"
+            + "dialog.message(text(list.length(process.windows(\"notepad\"))))");
+
+        // Assert
+        Assert.Equal(["say: 0", "say: false", "say: 0"], calls);
+    }
+
+    [Fact]
+    public async Task RunAsync_ProcessWindows_ListsEach_AndWindowFind_GoesByTitle()
+    {
+        // Arrange
+        _host.NumberedWindows[3] = new FakeWindow("Inbox - Outlook", "outlook");
+        _host.NumberedWindows[4] = new FakeWindow("Report.docx - Word", "winword");
+        _host.NumberedWindows[5] = new FakeWindow("Meeting - Outlook", "OUTLOOK");
+
+        // Act
+        var calls = await RunAsync(
+            "ws = process.windows(\"outlook\")\n"
+            + "window.maximize(ws[1])\n"
+            + "window.maximize(ws[list.length(ws)])\n"
+            + "dialog.message(text(window.find(\"report\")))");
+
+        // Assert
+        Assert.Equal(["maximize: 3", "maximize: 5", "say: 4"], calls);
+    }
+
+    [Fact]
+    public async Task RunAsync_ClosedWindow_SaysClosed_AndItsChangesGiveFalse()
+    {
+        // Arrange
+        _host.NumberedWindows[9] = new FakeWindow("Calc", "calc");
+
+        // Act
+        var calls = await RunAsync(
+            "window.close(9)\n"
+            + "dialog.message(window.state(9))\n"
+            + "dialog.message(text(window.hide(9)))\n"
+            + "dialog.message(text(window.activate(9)) + window.title(9))");
+
+        // Assert
+        Assert.Equal(["close: 9", "say: closed", "say: false", "say: false"], calls);
+    }
+
+    [Fact]
+    public async Task RunAsync_WindowActive_GivesItsNumber_AndOnTopWithOnlyANumberSwitches()
+    {
+        // Arrange
+        _host.NumberedWindows[2] = new FakeWindow("Notepad", "notepad");
+        _host.ActiveWindow = 2;
+
+        // Act
+        var calls = await RunAsync("w = window.active()\nwindow.ontop(w)\nwindow.ontop(w)");
+
+        // Assert
+        Assert.Equal(["ontop: 2 True", "ontop: 2 False"], calls);
+    }
+
+    [Theory]
+    [InlineData("window.hide(0)", "window.hide(): the window is 0, which is none")]
+    [InlineData("window.hide(\"Notepad\")", "window.hide(): argument 1 must be a window's number")]
+    [InlineData("window.minimize(1.5)", "window.minimize(): 1.5 is not a window's number")]
+    [InlineData("window.ontop(9, true)", "window.ontop(): the window is closed.")]
+    [InlineData("window.ontop(9, \"yes\")", "window.ontop(): give true or false")]
+    [InlineData("process.window(\" \")", "process.window(): the program's name is empty")]
+    [InlineData("process.isrunning(\".exe\")", "process.isrunning(): the program's name is empty")]
+    public async Task RunAsync_WindowOrProgram_ThatCantBe_IsAnError(string script, string message)
+    {
+        // Act
+        ScriptException error = await RunWithErrorAsync(script);
+
+        // Assert
+        Assert.Contains(message, error.Message);
+    }
 }
