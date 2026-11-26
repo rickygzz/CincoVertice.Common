@@ -9,6 +9,7 @@ public class ConsoleOutputControl : RichTextBox
 {
     private readonly RtfText _rtf;
     private readonly ContextMenuStrip _contextMenu;
+    private float _contentZoom = 1;
 
     [DllImport("user32.dll", CharSet = CharSet.Auto)]
     private static extern int SendMessage(nint hWnd, int wMsg, nint wParam, nint lParam);
@@ -27,6 +28,23 @@ public class ConsoleOutputControl : RichTextBox
 
         _contextMenu = new ContextMenuStrip();
         InitializeContextMenu();
+    }
+
+    /// <summary>
+    ///     How much larger the text shows than its sizes say, e.g. on a monitor with other scaling than the main one in
+    ///     a per-monitor DPI aware app, where the RTF's sizes don't follow; 1 for as written. Kept across new text, which
+    ///     would otherwise show at 1 again.
+    /// </summary>
+    [System.ComponentModel.Browsable(false)]
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public float ContentZoom
+    {
+        get => _contentZoom;
+        set
+        {
+            _contentZoom = value;
+            ApplyContentZoom();
+        }
     }
 
     protected override void OnFontChanged(EventArgs e)
@@ -70,6 +88,7 @@ public class ConsoleOutputControl : RichTextBox
     public void UpdateText(bool scrollToBottom = false)
     {
         Rtf = _rtf.Rtf(updateContent: true);
+        ApplyContentZoom();
 
         if (scrollToBottom)
         {
@@ -116,6 +135,18 @@ public class ConsoleOutputControl : RichTextBox
     {
         _rtf.ClearContent();
         Rtf = _rtf.Rtf(updateContent);
+        ApplyContentZoom();
+    }
+
+    // New RTF shows at a zoom of 1 again, whatever the box's zoom was
+    private void ApplyContentZoom()
+    {
+        ZoomFactor = 1;
+
+        if (Math.Abs(_contentZoom - 1) > 0.01f)
+        {
+            ZoomFactor = _contentZoom;
+        }
     }
 
     private void ClearMenuItem_Click(object? sender, EventArgs e)
