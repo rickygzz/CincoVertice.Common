@@ -44,6 +44,22 @@ public static class MonitorHelper
     /// <returns>The work area of the monitor the window is on, or the nearest one.</returns>
     public static Rectangle GetWorkArea(nint window) => GetMonitor(window).WorkArea;
 
+    /// <returns>
+    ///     The DPI Windows scales windows to on the monitor the window is on, or the nearest one: 96 at 100%, 120 at
+    ///     125%; the monitor's own, whatever the DPI awareness of the calling thread. 96 when Windows can't tell.
+    /// </returns>
+    public static int GetDpi(nint window)
+    {
+        using (DpiAwarenessScope.PerMonitorV2())
+        {
+            nint monitor = User32.MonitorFromWindow(window, User32.MONITOR_DEFAULTTONEAREST);
+
+            return monitor != 0 && Shcore.GetDpiForMonitor(monitor, Shcore.MDT_EFFECTIVE_DPI, out uint dpi, out _) == 0
+                ? (int)dpi
+                : 96;
+        }
+    }
+
     private static bool TryGetMonitor(nint monitor, out (Rectangle Bounds, Rectangle WorkArea) found)
     {
         var info = new User32.MONITORINFO { cbSize = Marshal.SizeOf<User32.MONITORINFO>() };
