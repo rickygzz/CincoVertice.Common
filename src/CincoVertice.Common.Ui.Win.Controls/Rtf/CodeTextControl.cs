@@ -297,17 +297,17 @@ public class CodeTextControl : RichTextBox
 
             // Scrolling moves the pixels of what was painted over the control, without a full paint
             case WM_HSCROLL:
-                Invalidate();
+                InvalidateMarks();
                 break;
 
             case WM_VSCROLL:
-                Invalidate();
+                InvalidateMarks();
                 _gutter.Invalidate();
                 break;
 
             case WM_MOUSEWHEEL:
                 CheckZoom();
-                Invalidate();
+                InvalidateMarks();
                 _gutter.Invalidate();
                 break;
         }
@@ -348,7 +348,7 @@ public class CodeTextControl : RichTextBox
         base.OnTextChanged(e);
 
         UpdateGutterWidth(force: false);
-        Invalidate();
+        InvalidateMarks();
         _gutter.Invalidate();
     }
 
@@ -400,7 +400,7 @@ public class CodeTextControl : RichTextBox
 
         if (hasSelection || _hadSelection)
         {
-            Invalidate();
+            InvalidateMarks();
         }
 
         _hadSelection = hasSelection;
@@ -410,7 +410,7 @@ public class CodeTextControl : RichTextBox
     {
         base.OnVScroll(e);
 
-        Invalidate();
+        InvalidateMarks();
         _gutter.Invalidate();
     }
 
@@ -418,7 +418,7 @@ public class CodeTextControl : RichTextBox
     {
         base.OnHScroll(e);
 
-        Invalidate();
+        InvalidateMarks();
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -465,6 +465,19 @@ public class CodeTextControl : RichTextBox
         (int firstLine, int lastLine) = ShownLines();
 
         DrawGutter(graphics, firstLine, lastLine);
+    }
+
+    /// <summary>
+    ///     Paints the whole control again, for the marks drawn over the text, but only when there are some: RichTextBox
+    ///     paints what changes itself, and painting all of it erases all of it first, which a slower computer shows as
+    ///     the text blinking at every key, scroll or selection.
+    /// </summary>
+    private void InvalidateMarks()
+    {
+        if (_marks.Count > 0)
+        {
+            Invalidate();
+        }
     }
 
     private (int First, int Last) ShownLines() => (

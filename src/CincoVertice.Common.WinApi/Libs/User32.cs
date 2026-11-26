@@ -775,6 +775,11 @@ public partial class User32
     [LibraryImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
     public static partial nint GetWindowLongPtr(nint hWnd, int nIndex);
 
+    /// <summary>Changes a value of the window, e.g. its extended styles with GWL_EXSTYLE.</summary>
+    /// <returns>The value before; 0 also when it failed.</returns>
+    [LibraryImport("user32.dll", EntryPoint = "SetWindowLongPtrW", SetLastError = true)]
+    public static partial nint SetWindowLongPtr(nint hWnd, int nIndex, nint dwNewLong);
+
     /// <summary>Whether the window has the visible style.</summary>
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
