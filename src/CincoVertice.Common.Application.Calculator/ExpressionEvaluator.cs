@@ -277,7 +277,9 @@ public class ExpressionEvaluator
         return CalculatorValue.FromNumber(Calculate(node.Position, () => function.Invoke(arguments)));
     }
 
-    /// <summary>ipconfig(): the computer's addresses and gateways, as a text.</summary>
+    /// <summary>
+    ///     ipconfig(): the computer's addresses and gateways; guid(): a new GUID, lowercase with hyphens. Both texts.
+    /// </summary>
     private CalculatorValue EvaluateTextFunction(FunctionCallNode node)
     {
         if (node.Arguments.Count > 0)
@@ -285,7 +287,9 @@ public class ExpressionEvaluator
             throw new ExpressionException($"Function '{node.Name}' expects no arguments", node.Position);
         }
 
-        return CalculatorValue.FromText(NetworkConfigText.Of(_network.Read()));
+        return CalculatorValue.FromText(node.Name.Equals(BuiltIns.Guid, StringComparison.OrdinalIgnoreCase)
+            ? System.Guid.NewGuid().ToString("D")
+            : NetworkConfigText.Of(_network.Read()));
     }
 
     private FunctionArgument EvaluateArgument(

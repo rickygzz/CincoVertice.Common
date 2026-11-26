@@ -12,12 +12,15 @@ public static class BuiltIns
             ["e"] = 2.7182818284590452353602874714m,
         };
 
-    /// <summary>The functions whose result is a text: ipconfig().</summary>
+    /// <summary>The functions whose result is a text: ipconfig(), the computer's addresses.</summary>
     public const string IpConfig = "ipconfig";
+
+    /// <summary>guid(): a new GUID each time, as 0f8fad5b-d9cb-469f-a165-70867728950e.</summary>
+    public const string Guid = "guid";
 
     /// <summary>Names of functions that give a text, which <see cref="ExpressionEvaluator"/> calls itself.</summary>
     public static readonly IReadOnlySet<string> TextFunctions =
-        new HashSet<string>(StringComparer.OrdinalIgnoreCase) { IpConfig };
+        new HashSet<string>(StringComparer.OrdinalIgnoreCase) { IpConfig, Guid };
 
     public static readonly IReadOnlyDictionary<string, FunctionDefinition> Functions =
         new FunctionDefinition[]
