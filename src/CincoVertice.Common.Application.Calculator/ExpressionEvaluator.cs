@@ -19,6 +19,7 @@ public class ExpressionEvaluator
         new Dictionary<string, CalculatorValue>();
 
     private readonly INetworkAddressReader _network;
+    private readonly TimeProvider _clock;
 
     public ExpressionEvaluator()
         : this(new SystemNetworkAddressReader())
@@ -26,9 +27,35 @@ public class ExpressionEvaluator
     }
 
     /// <param name="network">Gives ipconfig() the computer's addresses.</param>
-    public ExpressionEvaluator(INetworkAddressReader network)
+    /// <param name="clock">Gives unix() and cron() the time and the local time zone; the computer's when null.</param>
+    public ExpressionEvaluator(INetworkAddressReader network, TimeProvider? clock = null)
     {
         _network = network;
+        _clock = clock ?? TimeProvider.System;
+    }
+
+    /// <summary>
+    ///     The PDF a line of base64topdf("JVBERi0...") stands for, for the caller to save: the function goes alone on
+    ///     its line, since what it gives is a file, not a value.
+    /// </summary>
+    /// <exception cref="ExpressionException">It isn't base64, or not a PDF's.</exception>
+    public CalculatedFileModel EvaluatePdf(
+        FunctionCallNode node,
+        IReadOnlyDictionary<string, CalculatorValue> names,
+        DateOnly today)
+    {
+        ExpectArguments(node, 1, 1);
+        ExpressionNode argument = node.Arguments[0];
+        string base64 = TextOf(ValueOf(argument, names, today), argument.Position);
+        byte[] bytes = Run(argument.Position, () => Encodings.FromBase64(base64));
+
+        // Every PDF starts so
+        if (bytes.Length < 5 || !bytes.AsSpan(0, 5).SequenceEqual("%PDF-"u8))
+        {
+            throw new ExpressionException("That base64 isn't a PDF's: a PDF starts with %PDF-", argument.Position);
+        }
+
+        return new CalculatedFileModel(bytes, "PDF", ".pdf");
     }
 
     /// <summary>The number an expression gives, with no names but the constants; today is the computer's.</summary>
@@ -256,7 +283,7 @@ public class ExpressionEvaluator
     {
         if (BuiltIns.TextFunctions.Contains(node.Name))
         {
-            return EvaluateTextFunction(node);
+            return EvaluateTextFunction(node, names, today);
         }
 
         if (!BuiltIns.Functions.TryGetValue(node.Name, out FunctionDefinition? function))
@@ -278,18 +305,117 @@ public class ExpressionEvaluator
     }
 
     /// <summary>
-    ///     ipconfig(): the computer's addresses and gateways; guid(): a new GUID, lowercase with hyphens. Both texts.
+    ///     The functions of texts, and of the clock: ipconfig(), the computer's addresses; guid(), a new GUID; md5,
+    ///     sha1 and sha256 of a text; base64 and base64decode; hex and bin, of a number to a text and back; unix(), a
+    ///     Unix time to a date and back; cron(), a cron expression in words.
     /// </summary>
-    private CalculatorValue EvaluateTextFunction(FunctionCallNode node)
+    private CalculatorValue EvaluateTextFunction(
+        FunctionCallNode node,
+        IReadOnlyDictionary<string, CalculatorValue> names,
+        DateOnly today)
     {
-        if (node.Arguments.Count > 0)
+        string name = node.Name.ToLowerInvariant();
+
+        switch (name)
         {
-            throw new ExpressionException($"Function '{node.Name}' expects no arguments", node.Position);
+            case BuiltIns.IpConfig:
+                ExpectArguments(node, 0, 0);
+
+                return CalculatorValue.FromText(NetworkConfigText.Of(_network.Read()));
+
+            case BuiltIns.Guid:
+                ExpectArguments(node, 0, 0);
+
+                return CalculatorValue.FromText(System.Guid.NewGuid().ToString("D"));
+
+            case BuiltIns.Base64ToPdf:
+                throw new ExpressionException(
+                    "base64topdf() goes alone on its line: it gives a PDF to save, not a value",
+                    node.Position);
+
+            case BuiltIns.Unix when node.Arguments.Count == 0:
+                return CalculatorValue.FromNumber(UnixTime.SecondsOf(_clock.GetUtcNow()));
         }
 
-        return CalculatorValue.FromText(node.Name.Equals(BuiltIns.Guid, StringComparison.OrdinalIgnoreCase)
-            ? System.Guid.NewGuid().ToString("D")
-            : NetworkConfigText.Of(_network.Read()));
+        ExpectArguments(node, 1, 1);
+        ExpressionNode argument = node.Arguments[0];
+        CalculatorValue value = ValueOf(argument, names, today);
+        int position = argument.Position;
+
+        return name switch
+        {
+            BuiltIns.Md5 or BuiltIns.Sha1 or BuiltIns.Sha256 =>
+                CalculatorValue.FromText(Encodings.Hash(name, TextOf(value, position))),
+            BuiltIns.Base64 => CalculatorValue.FromText(Encodings.ToBase64(TextOf(value, position))),
+            BuiltIns.Base64Decode =>
+                CalculatorValue.FromText(Run(position, () => Encodings.TextFromBase64(TextOf(value, position)))),
+            BuiltIns.Hex or BuiltIns.Bin => InBase(value, name == BuiltIns.Hex ? 16 : 2, position),
+            BuiltIns.Unix => FromUnix(value, position),
+            _ => CalculatorValue.FromText(Run(position, () =>
+                CronText.Explain(
+                    CronSchedule.Parse(TextOf(value, position)),
+                    _clock.GetUtcNow(),
+                    _clock.LocalTimeZone))),
+        };
+    }
+
+    // A number to a text in the base, a text in the base to a number
+    private static CalculatorValue InBase(CalculatorValue value, int toBase, int position) => value.Kind switch
+    {
+        CalculatorValueKind.Text =>
+            CalculatorValue.FromNumber(Run(position, () => Encodings.FromBase(value.Text, toBase))),
+        CalculatorValueKind.Number =>
+            CalculatorValue.FromText(Run(position, () => Encodings.ToBase(value.Number, toBase))),
+        _ => throw new ExpressionException("Expected a number, or a text such as \"FF\"", position),
+    };
+
+    // A number of seconds to a date and time; a date, or a text with a date and time, to the number
+    private CalculatorValue FromUnix(CalculatorValue value, int position) => value.Kind switch
+    {
+        CalculatorValueKind.Number =>
+            CalculatorValue.FromText(Run(position, () => UnixTime.Describe(value.Number, _clock.LocalTimeZone))),
+        CalculatorValueKind.Date => CalculatorValue.FromNumber(UnixTime.SecondsOf(value.Date)),
+        CalculatorValueKind.Text => CalculatorValue.FromNumber(Run(position, () => UnixTime.SecondsOf(value.Text))),
+        _ => throw new ExpressionException("Expected a number of seconds, a date or a text with a date", position),
+    };
+
+    private static void ExpectArguments(FunctionCallNode node, int min, int max)
+    {
+        int count = node.Arguments.Count;
+
+        if (count >= min && count <= max)
+        {
+            return;
+        }
+
+        string expected = max == 0 ? "no arguments" : min == max ? $"{min} argument{(min == 1 ? string.Empty : "s")}"
+            : $"{min} to {max} arguments";
+
+        throw new ExpressionException($"Function '{node.Name}' expects {expected}", node.Position);
+    }
+
+    // A text written in quotes, or any value, such as a name keeping a text
+    private CalculatorValue ValueOf(
+        ExpressionNode node,
+        IReadOnlyDictionary<string, CalculatorValue> names,
+        DateOnly today) =>
+        node is StringNode text ? CalculatorValue.FromText(text.Value) : Evaluate(node, names, today);
+
+    private static string TextOf(CalculatorValue value, int position) => value.Kind == CalculatorValueKind.Text
+        ? value.Text
+        : throw new ExpressionException("Expected a text, in quotes: \"abc\"", position);
+
+    // Reports what can't be done at the argument
+    private static T Run<T>(int position, Func<T> operation)
+    {
+        try
+        {
+            return operation();
+        }
+        catch (ArithmeticException ex)
+        {
+            throw new ExpressionException(ex.Message, position);
+        }
     }
 
     private FunctionArgument EvaluateArgument(

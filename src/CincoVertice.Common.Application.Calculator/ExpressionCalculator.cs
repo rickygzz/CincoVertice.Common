@@ -1,5 +1,6 @@
 ﻿using CincoVertice.Common.Application.Calculator.Ast;
 using CincoVertice.Common.Application.Calculator.Conversions;
+using CincoVertice.Common.Application.Calculator.Functions;
 using CincoVertice.Common.Application.Calculator.Models;
 using CincoVertice.Common.Application.Calculator.Network;
 using CincoVertice.Common.Application.Calculator.TimeZones;
@@ -41,7 +42,7 @@ public class ExpressionCalculator
     public ExpressionCalculator(TimeProvider clock, INetworkAddressReader network)
     {
         _clock = clock;
-        _evaluator = new ExpressionEvaluator(network);
+        _evaluator = new ExpressionEvaluator(network, clock);
     }
 
     /// <exception cref="ExpressionException">The expression is invalid or cannot be calculated.</exception>
@@ -83,6 +84,15 @@ public class ExpressionCalculator
         }
 
         DateOnly today = DateOnly.FromDateTime(_clock.GetLocalNow().DateTime);
+
+        // A file, which has no value to keep: the caller saves it
+        if (tree is FunctionCallNode call && call.Name.Equals(BuiltIns.Base64ToPdf, StringComparison.OrdinalIgnoreCase))
+        {
+            CalculatedFileModel file = _evaluator.EvaluatePdf(call, names ?? _noNames, today);
+
+            return new CalculationResult($"A {file.Kind} of {SizeOf(file.Content.Length)}", null, File: file);
+        }
+
         CalculatorValue value = _evaluator.Evaluate(tree, names ?? _noNames, today);
         AssignmentNode? assignment = tree as AssignmentNode;
         string text = value.ToText(groupThousands);
@@ -94,6 +104,14 @@ public class ExpressionCalculator
 
         return new CalculationResult(text, value, assignment?.Name);
     }
+
+    // 812 bytes, 34.5 KB, 1.2 MB
+    private static string SizeOf(int bytes) => bytes switch
+    {
+        < 1024 => $"{bytes} bytes",
+        < 1024 * 1024 => $"{Format(Math.Round(bytes / 1024m, 1))} KB",
+        _ => $"{Format(Math.Round(bytes / (1024m * 1024m), 1))} MB",
+    };
 
     private static ExpressionNode Parse(string? expression)
     {

@@ -18,9 +18,37 @@ public static class BuiltIns
     /// <summary>guid(): a new GUID each time, as 0f8fad5b-d9cb-469f-a165-70867728950e.</summary>
     public const string Guid = "guid";
 
-    /// <summary>Names of functions that give a text, which <see cref="ExpressionEvaluator"/> calls itself.</summary>
-    public static readonly IReadOnlySet<string> TextFunctions =
-        new HashSet<string>(StringComparer.OrdinalIgnoreCase) { IpConfig, Guid };
+    public const string Md5 = "md5";
+    public const string Sha1 = "sha1";
+    public const string Sha256 = "sha256";
+    public const string Base64 = "base64";
+    public const string Base64Decode = "base64decode";
+
+    /// <summary>hex(255) is the text 0xFF; hex("FF") the number 255. bin likewise, in binary.</summary>
+    public const string Hex = "hex";
+
+    public const string Bin = "bin";
+
+    /// <summary>unix(1700000000) is the date and time; unix("2023-11-14 22:13:20") the number; unix() now's.</summary>
+    public const string Unix = "unix";
+
+    /// <summary>cron("*/5 * * * *"): what a cron expression does, and when it runs next.</summary>
+    public const string Cron = "cron";
+
+    /// <summary>
+    ///     base64topdf("JVBERi0..."): the PDF base64 stands for, for the caller to save
+    ///     (<see cref="Models.CalculationResult.File"/>); alone on its line.
+    /// </summary>
+    public const string Base64ToPdf = "base64topdf";
+
+    /// <summary>
+    ///     Names of the functions <see cref="ExpressionEvaluator"/> calls itself: those that give a text, or take one
+    ///     and give a number, or need the clock.
+    /// </summary>
+    public static readonly IReadOnlySet<string> TextFunctions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+    {
+        IpConfig, Guid, Md5, Sha1, Sha256, Base64, Base64Decode, Hex, Bin, Unix, Cron, Base64ToPdf,
+    };
 
     public static readonly IReadOnlyDictionary<string, FunctionDefinition> Functions =
         new FunctionDefinition[]
