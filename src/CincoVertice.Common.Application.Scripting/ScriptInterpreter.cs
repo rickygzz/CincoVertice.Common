@@ -8,12 +8,26 @@ namespace CincoVertice.Common.Application.Scripting;
 ///     <para>+ adds numbers, and joins texts when either side is a text: "Hi " + 2 is "Hi 2". == and != compare any
 ///     values (a text never equals a number); &lt; &lt;= &gt; &gt;= compare two numbers or two texts. Conditions,
 ///     and, or and not need true or false.</para>
+///     <para>A function of the script has variables of its own, its parameters and what it assigns, and reads the
+///     script's; for goes through a list read once, so a script always ends.</para>
 /// </summary>
 public class ScriptInterpreter
 {
     private readonly IReadOnlyDictionary<string, ScriptFunction> _functions;
     private readonly IReadOnlyDictionary<string, string> _renamed;
+    // Deeper is a function that calls itself without end
+    private const int MaxCallDepth = 100;
+
     private readonly Dictionary<string, object> _variables = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, ScriptFunctionDefinition> _scriptFunctions =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    // The variables of the function running, null at the top of the script: a function reads the script's too
+    private Dictionary<string, object>? _locals;
+    private int _callDepth;
+
+    // The included script whose lines run now, or null for the script that runs
+    private string? _source;
 
     /// <param name="functions">The functions scripts can call, by name.</param>
     /// <param name="renamed">Old function names and what replaced them, for error hints; none by default.</param>
@@ -31,6 +45,8 @@ public class ScriptInterpreter
     /// <exception cref="ScriptException">A run-time error, such as an unknown variable or a wrong type.</exception>
     public async Task RunAsync(IReadOnlyList<Statement> statements)
     {
+        Define(statements, null);
+
         try
         {
             await ExecuteBlockAsync(statements);
@@ -42,20 +58,76 @@ public class ScriptInterpreter
     }
 
     /// <summary>
-    ///     Runs the statements of an included script with this script's variables, so each sees what the other sets.
-    ///     A stop() in them ends the whole script.
+    ///     Runs the statements of an included script with this script's variables, so each sees what the other sets,
+    ///     and keeps its functions for this script to call. A stop() in them ends the whole script.
     /// </summary>
-    public Task RunIncludedAsync(IReadOnlyList<Statement> statements) => ExecuteBlockAsync(statements);
-
-    private async Task ExecuteBlockAsync(IReadOnlyList<Statement> statements)
+    /// <param name="source">The included script's name, for errors in its functions when this script calls them.</param>
+    public async Task RunIncludedAsync(IReadOnlyList<Statement> statements, string source)
     {
-        foreach (var statement in statements)
+        Define(statements, source);
+        string? includer = _source;
+        _source = source;
+
+        try
         {
-            await ExecuteAsync(statement);
+            await ExecuteBlockAsync(statements);
+        }
+        finally
+        {
+            _source = includer;
         }
     }
 
-    private async Task ExecuteAsync(Statement statement)
+    /// <summary>
+    ///     The script's functions, known before it runs, so a call can come before the function. Including a script
+    ///     again defines its functions again.
+    /// </summary>
+    /// <param name="source">The included script they're in, or null for the script that runs.</param>
+    private void Define(IReadOnlyList<Statement> statements, string? source)
+    {
+        HashSet<string> defined = new(StringComparer.OrdinalIgnoreCase);
+
+        foreach (FunctionStatement function in statements.OfType<FunctionStatement>())
+        {
+            if (_functions.ContainsKey(function.Name))
+            {
+                throw new ScriptException(
+                    $"{function.Name}() is a built-in function: give yours another name",
+                    function.Line,
+                    function.Column);
+            }
+
+            if (_scriptFunctions.TryGetValue(function.Name, out ScriptFunctionDefinition? other)
+                && (!defined.Add(function.Name) || other.Source != source))
+            {
+                string where = other.Source is null ? string.Empty : $" in {other.Source},";
+
+                throw new ScriptException(
+                    $"There is already a function {other.Function.Name}(),{where} on line {other.Function.Line}",
+                    function.Line,
+                    function.Column);
+            }
+
+            defined.Add(function.Name);
+            _scriptFunctions[function.Name] = new ScriptFunctionDefinition(function, source);
+        }
+    }
+
+    /// <returns>What a return in them gave, or null when they ran to their end.</returns>
+    private async Task<Returned?> ExecuteBlockAsync(IReadOnlyList<Statement> statements)
+    {
+        foreach (var statement in statements)
+        {
+            if (await ExecuteAsync(statement) is Returned returned)
+            {
+                return returned;
+            }
+        }
+
+        return null;
+    }
+
+    private async Task<Returned?> ExecuteAsync(Statement statement)
     {
         switch (statement)
         {
@@ -70,7 +142,7 @@ public class ScriptInterpreter
                         assignment.Value.Column);
                 }
 
-                _variables[assignment.Name] = value;
+                SetVariable(assignment.Name, value);
                 break;
 
             case CallStatement call:
@@ -78,28 +150,137 @@ public class ScriptInterpreter
                 break;
 
             case IfStatement ifStatement:
-                await ExecuteIfAsync(ifStatement);
+                return await ExecuteIfAsync(ifStatement);
+
+            case ForStatement forStatement:
+                return await ExecuteForAsync(forStatement);
+
+            case FunctionStatement:
+                // Defined before the script ran
                 break;
+
+            case ReturnStatement returnStatement:
+                return new Returned(returnStatement.Value is null
+                    ? ScriptValue.Nothing
+                    : await EvaluateAsync(returnStatement.Value));
 
             default:
                 throw new ArgumentException($"Unknown statement '{statement.GetType().Name}'", nameof(statement));
         }
+
+        return null;
     }
 
-    private async Task ExecuteIfAsync(IfStatement ifStatement)
+    private async Task<Returned?> ExecuteIfAsync(IfStatement ifStatement)
     {
         foreach (var branch in ifStatement.Branches)
         {
             if (await EvaluateConditionAsync(branch.Condition, "The condition"))
             {
-                await ExecuteBlockAsync(branch.Body);
-
-                return;
+                return await ExecuteBlockAsync(branch.Body);
             }
         }
 
-        await ExecuteBlockAsync(ifStatement.Else);
+        return await ExecuteBlockAsync(ifStatement.Else);
     }
+
+    /// <summary>The list is read once, at the start, so the loop always ends.</summary>
+    private async Task<Returned?> ExecuteForAsync(ForStatement forStatement)
+    {
+        object value = await EvaluateOperandAsync(forStatement.List);
+
+        if (value is not IReadOnlyList<object> list)
+        {
+            throw new ScriptException(
+                $"'for' goes through a list, not {ScriptValue.Describe(value)}",
+                forStatement.List.Line,
+                forStatement.List.Column);
+        }
+
+        foreach (object item in list)
+        {
+            SetVariable(forStatement.Variable, item);
+
+            if (await ExecuteBlockAsync(forStatement.Body) is Returned returned)
+            {
+                return returned;
+            }
+        }
+
+        return null;
+    }
+
+    private void SetVariable(string name, object value) => (_locals ?? _variables)[name] = value;
+
+    /// <summary>
+    ///     A function of the script: its parameters and what it assigns are its own variables, gone when it returns;
+    ///     it reads the script's variables, but assigning one gives the function a variable of its own.
+    /// </summary>
+    private async Task<object> CallScriptFunctionAsync(ScriptFunctionDefinition definition, CallExpression call)
+    {
+        FunctionStatement function = definition.Function;
+        if (call.Arguments.Count != function.Parameters.Count)
+        {
+            string takes = function.Parameters.Count switch
+            {
+                0 => "no arguments",
+                1 => "1 argument",
+                _ => $"{function.Parameters.Count} arguments",
+            };
+
+            throw new ScriptException(
+                $"{function.Name}() takes {takes}, not {call.Arguments.Count}",
+                call.Line,
+                call.Column);
+        }
+
+        if (_callDepth == MaxCallDepth)
+        {
+            throw new ScriptException(
+                $"Functions call each other more than {MaxCallDepth} levels deep: does {function.Name}() call itself "
+                + "without end?",
+                call.Line,
+                call.Column);
+        }
+
+        Dictionary<string, object> locals = new(StringComparer.OrdinalIgnoreCase);
+
+        for (int i = 0; i < function.Parameters.Count; i++)
+        {
+            locals[function.Parameters[i]] = await EvaluateOperandAsync(call.Arguments[i]);
+        }
+
+        Dictionary<string, object>? caller = _locals;
+        string? callerSource = _source;
+        _locals = locals;
+        _source = definition.Source;
+        _callDepth++;
+
+        try
+        {
+            return (await ExecuteBlockAsync(function.Body))?.Value ?? ScriptValue.Nothing;
+        }
+        catch (ScriptException ex) when (definition.Source is string source && source != callerSource)
+        {
+            // Its lines are the included script's: said at the call, as script.include says its errors
+            throw new ScriptException(
+                $"{function.Name}(): in {source}, line {ex.Line}, column {ex.Column}: {ex.Message}",
+                call.Line,
+                call.Column);
+        }
+        finally
+        {
+            _callDepth--;
+            _locals = caller;
+            _source = callerSource;
+        }
+    }
+
+    /// <summary>What a return gave: a value, or <see cref="ScriptValue.Nothing"/>.</summary>
+    private sealed record Returned(object Value);
+
+    /// <summary>A function of the script, and the included script it's in, or null for the script that runs.</summary>
+    private sealed record ScriptFunctionDefinition(FunctionStatement Function, string? Source);
 
     private async Task<object> EvaluateAsync(Expression expression)
     {
@@ -199,6 +380,11 @@ public class ScriptInterpreter
 
     private object GetVariable(VariableExpression variable)
     {
+        if (_locals is not null && _locals.TryGetValue(variable.Name, out object? local))
+        {
+            return local;
+        }
+
         if (_variables.TryGetValue(variable.Name, out object? value))
         {
             return value;
@@ -206,7 +392,7 @@ public class ScriptInterpreter
 
         string hint = string.Empty;
 
-        if (_functions.ContainsKey(variable.Name))
+        if (_functions.ContainsKey(variable.Name) || _scriptFunctions.ContainsKey(variable.Name))
         {
             hint = $": to call the function, write {variable.Name}()";
         }
@@ -388,6 +574,11 @@ public class ScriptInterpreter
 
     private async Task<object> CallAsync(CallExpression call)
     {
+        if (_scriptFunctions.TryGetValue(call.Name, out ScriptFunctionDefinition? scriptFunction))
+        {
+            return await CallScriptFunctionAsync(scriptFunction, call);
+        }
+
         if (!_functions.TryGetValue(call.Name, out var function))
         {
             throw new ScriptException(

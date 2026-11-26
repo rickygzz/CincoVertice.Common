@@ -6,7 +6,9 @@ public enum TokenType
     Text,
     Identifier,
 
-    /// <summary>if, elseif, else, end, and, or, not, true, false. The value is lower case.</summary>
+    /// <summary>
+    ///     if, elseif, else, end, for, in, function, return, and, or, not, true, false. The value is lower case.
+    /// </summary>
     Keyword,
 
     /// <summary>+ - * / % = == != &lt; &lt;= &gt; &gt;=</summary>

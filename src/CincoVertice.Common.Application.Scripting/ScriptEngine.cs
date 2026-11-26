@@ -61,7 +61,7 @@ public class ScriptEngine
 
             try
             {
-                await interpreter!.RunIncludedAsync(included);
+                await interpreter!.RunIncludedAsync(included, name);
             }
             finally
             {

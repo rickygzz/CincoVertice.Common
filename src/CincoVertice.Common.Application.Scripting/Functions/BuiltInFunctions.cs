@@ -16,6 +16,9 @@ public static class BuiltInFunctions
     // More key presses than this is more likely a mistake than intended
     private const int MaxPressTimes = 100;
 
+    // Enough for any loop a script runs, small enough to be a mistake past it
+    private const int MaxRangeLength = 100_000;
+
     // system.waitidle measures the load over this long at a time, so a short peak doesn't count as busy
     public const int LoadSampleMilliseconds = 5000;
 
@@ -153,6 +156,8 @@ public static class BuiltInFunctions
             new("list.length", 1, 1, a => Value(a.List(0).Count)),
             // An item equal to the value (== rules)
             new("list.contains", 2, 2, a => Value(a.List(0).Any(item => ScriptValue.AreEqual(item, a.Value(1))))),
+            // The whole numbers from one to the other, for a for that runs a number of times
+            new("list.range", 2, 2, a => Value(Range(a))),
 
             // Global conversions
             new("text", 1, 1, a => Value(a.Text(0))),
@@ -480,6 +485,36 @@ public static class BuiltInFunctions
     /// <summary>
     ///     Runs another script. An error in it is reported at this call, with its place in the other script.
     /// </summary>
+    /// <summary>
+    ///     list.range(from, to): from, from + 1, ... to; empty when to is less than from. At most
+    ///     <see cref="MaxRangeLength"/> numbers, so a mistyped end can't fill the memory.
+    /// </summary>
+    private static IReadOnlyList<object> Range(ScriptArguments a)
+    {
+        decimal from = a.Number(0);
+        decimal to = a.Number(1);
+
+        if (from != decimal.Truncate(from) || to != decimal.Truncate(to))
+        {
+            throw a.Error(
+                $"from and to must be whole numbers, not {ScriptValue.ToText(from)} and {ScriptValue.ToText(to)}");
+        }
+
+        if (to - from + 1 > MaxRangeLength)
+        {
+            throw a.Error($"a range has at most {MaxRangeLength} numbers, not {ScriptValue.ToText(to - from + 1)}");
+        }
+
+        List<object> numbers = [];
+
+        for (decimal number = from; number <= to; number++)
+        {
+            numbers.Add(number);
+        }
+
+        return numbers.AsReadOnly();
+    }
+
     private static async Task<object> IncludeAsync(Func<string, Task> includeAsync, ScriptArguments a)
     {
         string name = a.Text(0).Trim();

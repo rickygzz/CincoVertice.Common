@@ -14,7 +14,10 @@ namespace CincoVertice.Common.Application.Scripting;
 public static class ScriptLexer
 {
     private static readonly HashSet<string> _keywords =
-        new(StringComparer.OrdinalIgnoreCase) { "if", "elseif", "else", "end", "and", "or", "not", "true", "false" };
+        new(StringComparer.OrdinalIgnoreCase)
+        {
+            "if", "elseif", "else", "end", "for", "in", "function", "return", "and", "or", "not", "true", "false",
+        };
 
     private static readonly string[] _operators = ["==", "!=", "<=", ">=", "+", "-", "*", "/", "%", "=", "<", ">"];
 

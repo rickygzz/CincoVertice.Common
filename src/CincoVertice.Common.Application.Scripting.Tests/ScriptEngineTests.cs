@@ -285,7 +285,7 @@ public class ScriptEngineTests
     [InlineData("dialog.message('a')", 1, 16, "double quotes")]
     [InlineData("x == 1", 1, 1, "A line must assign")]
     [InlineData("if true\n    dialog.message(1)", 2, 22, "Missing 'end' for the 'if' on line 1")]
-    [InlineData("end", 1, 1, "'end' without an 'if'")]
+    [InlineData("end", 1, 1, "'end' without an 'if', 'for' or 'function'")]
     [InlineData("dialog.message(1, 2", 1, 20, "Missing ')'")]
     [InlineData("x = ", 1, 5, "Expected a value")]
     [InlineData("x = 1 < 2 < 3", 1, 11, "two values at a time")]

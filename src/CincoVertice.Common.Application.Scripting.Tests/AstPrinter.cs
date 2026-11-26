@@ -5,7 +5,8 @@ namespace CincoVertice.Common.Application.Scripting.Tests;
 
 /// <summary>
 ///     Writes parsed statements in a short form for tests, so the shape of the tree is easy to compare:
-///     x = Add(1, Multiply(2, 3)); say("a"); if Less(x, 1) { y = 1 } elseif ... else { ... }
+///     x = Add(1, Multiply(2, 3)); say("a"); if Less(x, 1) { y = 1 } elseif ... else { ... }; for w in ws { ... };
+///     function f(a, b) { return Add(a, b) }
 ///     <para>Calls are written name(arguments), lists [items], list[index] as Index(list, index), and texts in
 ///     quotes.</para>
 /// </summary>
@@ -18,6 +19,12 @@ internal static class AstPrinter
         AssignmentStatement assignment => $"{assignment.Name} = {Print(assignment.Value)}",
         CallStatement call => Print(call.Call),
         IfStatement ifStatement => PrintIf(ifStatement),
+        ForStatement forStatement =>
+            $"for {forStatement.Variable} in {Print(forStatement.List)} {{ {Print(forStatement.Body)} }}",
+        FunctionStatement function =>
+            $"function {function.Name}({string.Join(", ", function.Parameters)}) {{ {Print(function.Body)} }}",
+        ReturnStatement returnStatement =>
+            returnStatement.Value is null ? "return" : $"return {Print(returnStatement.Value)}",
         _ => throw new ArgumentException($"Unknown statement {statement.GetType().Name}", nameof(statement)),
     };
 

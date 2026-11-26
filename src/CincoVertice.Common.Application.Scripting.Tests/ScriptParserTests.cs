@@ -82,10 +82,54 @@ public class ScriptParserTests
     }
 
     [Theory]
+    [InlineData("for w in ws\n    window.minimize(w)\nend", "for w in ws { window.minimize(w) }")]
+    [InlineData("for n in [1, 2]\nend", "for n in [1, 2] {  }")]
+    [InlineData(
+        "for a in xs\n    for b in ys\n        say(a + b)\n    end\nend",
+        "for a in xs { for b in ys { say(Add(a, b)) } }")]
+    [InlineData(
+        "function add(a, b)\n    return a + b\nend\nx = add(1, 2)",
+        "function add(a, b) { return Add(a, b) }; x = add(1, 2)")]
+    [InlineData("function hello()\n    say(\"hi\")\n    return\nend", "function hello() { say(\"hi\"); return }")]
+    [InlineData(
+        "function first(xs)\n    for x in xs\n        if x > 0\n            return x\n        end\n    end\n    return 0\nend",
+        "function first(xs) { for x in xs { if Greater(x, 0) { return x } }; return 0 }")]
+    public void Parse_ReadsForFunctionAndReturn(string source, string expected)
+    {
+        Assert.Equal(expected, AstPrinter.Print(Parse(source)));
+    }
+
+    [Theory]
+    [InlineData("for w ws\nend", 1, 7, "Expected 'in' after 'for w'")]
+    [InlineData("for in ws\nend", 1, 5, "'in' is a word of the language")]
+    [InlineData("for my.w in ws\nend", 1, 5, "A for name can't contain '.'")]
+    [InlineData("for w in ws\n    say(w)", 2, 11, "Missing 'end' for the 'for' on line 1")]
+    [InlineData("x = 1 in ws", 1, 7, "Expected the end of the line, not 'in'")]
+    [InlineData("in", 1, 1, "'in' goes in a for")]
+    [InlineData("function f(a, a)\nend", 1, 15, "two values named 'a'")]
+    [InlineData("function f(a b)\nend", 1, 14, "Missing ',' or ')'")]
+    [InlineData("function f\nend", 1, 11, "Expected '(' after 'function f'")]
+    [InlineData("function my.f()\nend", 1, 10, "A function name can't contain '.'")]
+    [InlineData("function f()\n    say(1)", 2, 11, "Missing 'end' for the 'function' on line 1")]
+    [InlineData("if true\n    function f()\n    end\nend", 2, 5, "A function goes at the top of the script")]
+    [InlineData("function f()\n    function g()\n    end\nend", 2, 5, "A function goes at the top of the script")]
+    [InlineData("return 1", 1, 1, "'return' goes in a function")]
+    [InlineData("for x in xs\n    return\nend", 2, 5, "'return' goes in a function")]
+    public void Parse_ReportsForAndFunctionErrorsWithPosition(string source, int line, int column, string message)
+    {
+        // Act
+        var error = Assert.Throws<ScriptException>(() => Parse(source));
+
+        // Assert
+        Assert.Equal((line, column), (error.Line, error.Column));
+        Assert.Contains(message, error.Message);
+    }
+
+    [Theory]
     [InlineData("x == 1", 1, 1, "A line must assign")]
     [InlineData("if x = 1\nend", 1, 6, "Use == to compare")]
     [InlineData("if true\n    say(1)", 2, 11, "Missing 'end' for the 'if' on line 1")]
-    [InlineData("end", 1, 1, "'end' without an 'if'")]
+    [InlineData("end", 1, 1, "'end' without an 'if', 'for' or 'function'")]
     [InlineData("say(1, 2", 1, 9, "Missing ')'")]
     [InlineData("x = [1, 2", 1, 10, "Missing ']' to close the list")]
     [InlineData("x = ", 1, 5, "Expected a value")]

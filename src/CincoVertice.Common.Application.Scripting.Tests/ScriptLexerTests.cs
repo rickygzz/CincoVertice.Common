@@ -57,6 +57,15 @@ public class ScriptLexerTests
             Tokenize("If x >= 10 AND not done\nend"));
     }
 
+    [Fact]
+    public void Tokenize_ReadsForInFunctionAndReturnAsKeywords()
+    {
+        Assert.Equal(
+            "Keyword for@1:1 | Identifier w@1:5 | Keyword in@1:7 | Identifier ws@1:10 | NewLine@1:12"
+            + " | Keyword return@2:1 | Keyword function@2:8 | NewLine@2:16 | EndOfScript@2:16",
+            Tokenize("For w IN ws\nreturn function"));
+    }
+
     [Theory]
     [InlineData("clipboard.gettext", "Identifier clipboard.gettext@1:1")]
     [InlineData("a.b_c.d2", "Identifier a.b_c.d2@1:1")]

@@ -7,9 +7,14 @@ namespace CincoVertice.Common.Application.Scripting;
 /// <summary>
 ///     Builds the statements of a script from the tokens of <see cref="ScriptLexer"/> (recursive descent).
 ///     <para>{Script}     ::= {Statement}*</para>
-///     <para>{Statement}  ::= ({Identifier} '=' {Expression} | {Call} | {If}) NewLine</para>
+///     <para>{Statement}  ::= ({Identifier} '=' {Expression} | {Call} | {If} | {For} | {Function} | {Return})
+///                            NewLine</para>
 ///     <para>{If}         ::= 'if' {Expression} NewLine {Statement}* ('elseif' {Expression} NewLine {Statement}*)*
 ///                            ('else' NewLine {Statement}*)? 'end'</para>
+///     <para>{For}        ::= 'for' {Identifier} 'in' {Expression} NewLine {Statement}* 'end'</para>
+///     <para>{Function}   ::= 'function' {Identifier} '(' ({Identifier} (',' {Identifier})*)? ')' NewLine
+///                            {Statement}* 'end' (only at the top of a script)</para>
+///     <para>{Return}     ::= 'return' {Expression}? (only in a function)</para>
 ///     <para>{Expression} ::= {And} ('or' {And})*</para>
 ///     <para>{And}        ::= {Not} ('and' {Not})*</para>
 ///     <para>{Not}        ::= 'not' {Not} | {Comparison}</para>
@@ -38,6 +43,10 @@ public class ScriptParser
     private IReadOnlyList<Token> _tokens = [];
     private int _index;
 
+    // Inside an if or a for (a function goes only at the top), and inside a function (where return goes)
+    private int _blockDepth;
+    private bool _isInFunction;
+
     private Token Current => _tokens[_index];
 
     /// <summary>
@@ -54,6 +63,8 @@ public class ScriptParser
 
         _tokens = tokens;
         _index = 0;
+        _blockDepth = 0;
+        _isInFunction = false;
 
         return ParseBlock();
     }
@@ -67,9 +78,19 @@ public class ScriptParser
 
         while (Current.Type != TokenType.EndOfScript && !IsKeyword(terminators))
         {
-            if (IsKeyword("elseif", "else", "end"))
+            if (IsKeyword("elseif", "else"))
             {
                 throw Error($"'{Current.Value}' without an 'if'");
+            }
+
+            if (IsKeyword("end"))
+            {
+                throw Error("'end' without an 'if', 'for' or 'function'");
+            }
+
+            if (IsKeyword("in"))
+            {
+                throw Error("'in' goes in a for: for item in list");
             }
 
             statements.Add(ParseStatement());
@@ -86,6 +107,18 @@ public class ScriptParser
         if (IsKeyword("if"))
         {
             statement = ParseIf();
+        }
+        else if (IsKeyword("for"))
+        {
+            statement = ParseFor();
+        }
+        else if (IsKeyword("function"))
+        {
+            statement = ParseFunction();
+        }
+        else if (IsKeyword("return"))
+        {
+            statement = ParseReturn();
         }
         else if (start.Type == TokenType.Identifier && Peek(1) is { Type: TokenType.Operator, Value: "=" })
         {
@@ -129,7 +162,7 @@ public class ScriptParser
             _index++;
             var condition = ParseExpression();
             ExpectEndOfStatement();
-            branches.Add(new IfBranch(condition, ParseBlock("elseif", "else", "end")));
+            branches.Add(new IfBranch(condition, ParseInnerBlock("elseif", "else", "end")));
         }
         while (IsKeyword("elseif"));
 
@@ -137,7 +170,7 @@ public class ScriptParser
         {
             _index++;
             ExpectEndOfStatement();
-            elseBody = ParseBlock("end");
+            elseBody = ParseInnerBlock("end");
         }
 
         if (!IsKeyword("end"))
@@ -148,6 +181,143 @@ public class ScriptParser
         _index++;
 
         return new IfStatement(branches, elseBody, start.Line, start.Column);
+    }
+
+    private ForStatement ParseFor()
+    {
+        Token start = Next();
+        string variable = ExpectName("for", "the name of each item after 'for', as in: for item in list");
+
+        if (!IsKeyword("in"))
+        {
+            throw Error($"Expected 'in' after 'for {variable}', as in: for item in list");
+        }
+
+        _index++;
+        var list = ParseExpression();
+        ExpectEndOfStatement();
+        var body = ParseInnerBlock("end");
+        ExpectEnd("for", start);
+
+        return new ForStatement(variable, list, body, start.Line, start.Column);
+    }
+
+    private FunctionStatement ParseFunction()
+    {
+        Token start = Next();
+
+        if (_blockDepth > 0 || _isInFunction)
+        {
+            throw new ScriptException(
+                "A function goes at the top of the script, not inside an if, a for or another function",
+                start.Line,
+                start.Column);
+        }
+
+        string name = ExpectName("function", "the function's name after 'function', as in: function greet(name)");
+        Expect(TokenType.LeftParenthesis, $"Expected '(' after 'function {name}', as in: function {name}(value)");
+        List<string> parameters = [];
+
+        while (Current.Type != TokenType.RightParenthesis)
+        {
+            if (parameters.Count > 0)
+            {
+                Expect(TokenType.Comma, $"Missing ',' or ')' in function {name}(");
+            }
+
+            Token parameterToken = Current;
+            string parameter = ExpectName("parameter", $"a name for each value function {name}( takes");
+
+            if (parameters.Contains(parameter, StringComparer.OrdinalIgnoreCase))
+            {
+                throw new ScriptException(
+                    $"function {name}( has two values named '{parameter}'",
+                    parameterToken.Line,
+                    parameterToken.Column);
+            }
+
+            parameters.Add(parameter);
+        }
+
+        _index++;
+        ExpectEndOfStatement();
+        _isInFunction = true;
+
+        try
+        {
+            var body = ParseBlock("end");
+            ExpectEnd("function", start);
+
+            return new FunctionStatement(name, parameters, body, start.Line, start.Column);
+        }
+        finally
+        {
+            _isInFunction = false;
+        }
+    }
+
+    private ReturnStatement ParseReturn()
+    {
+        Token start = Next();
+
+        if (!_isInFunction)
+        {
+            throw new ScriptException(
+                "'return' goes in a function; to end the script, call script.stop()",
+                start.Line,
+                start.Column);
+        }
+
+        var value = Current.Type is TokenType.NewLine or TokenType.EndOfScript ? null : ParseExpression();
+
+        return new ReturnStatement(value, start.Line, start.Column);
+    }
+
+    /// <summary>The body of an if or a for, where a function can't go.</summary>
+    private List<Statement> ParseInnerBlock(params string[] terminators)
+    {
+        _blockDepth++;
+
+        try
+        {
+            return ParseBlock(terminators);
+        }
+        finally
+        {
+            _blockDepth--;
+        }
+    }
+
+    /// <summary>A name without dots, which belong to the built-in functions' modules.</summary>
+    private string ExpectName(string what, string expected)
+    {
+        Token token = Current;
+
+        if (token.Type != TokenType.Identifier)
+        {
+            throw Error(token.Type == TokenType.Keyword
+                ? $"'{token.Value}' is a word of the language, not a name: expected {expected}"
+                : $"Expected {expected}");
+        }
+
+        if (token.Value.Contains('.'))
+        {
+            throw Error($"A {what} name can't contain '.': '{token.Value}'");
+        }
+
+        _index++;
+
+        return token.Value;
+    }
+
+    private void ExpectEnd(string what, Token start)
+    {
+        if (!IsKeyword("end"))
+        {
+            throw Error($"Missing 'end' for the '{what}' on line {start.Line}");
+        }
+
+        _index++;
     }
 
     private Expression ParseExpression()

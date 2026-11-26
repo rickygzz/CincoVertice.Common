@@ -116,6 +116,9 @@ public class ScriptListTests
     [InlineData("dialog.message([1, [2, 3]] == [1, [2, 3]])", "say: true")]
     [InlineData("dialog.message([1, 2] != [1, 2, 3])", "say: true")]
     [InlineData("dialog.message([[\"x\", \"y\"]][1][2])", "say: y")]
+    [InlineData("dialog.message(list.range(1, 3))", "say: [1, 2, 3]")]
+    [InlineData("dialog.message(list.range(-1, 0) + list.range(5, 5))", "say: [-1, 0, 5]")]
+    [InlineData("dialog.message(list.range(3, 1))", "say: []")]
     [InlineData("items = [\n    \"a\",\n    \"b\"\n]\ndialog.message(items[1 + 1])", "say: b")]
     public async Task RunAsync_EvaluatesLists(string script, string expected)
     {
@@ -135,6 +138,9 @@ public class ScriptListTests
     [InlineData("x = [1]\nx[1] = 2", 2, 6, "A list's items can't be changed")]
     [InlineData("x = [1, 2", 1, 10, "Missing ']' to close the list")]
     [InlineData("dialog.message([1] + 2)", 1, 20, "'+' needs numbers, not a list")]
+    [InlineData("x = list.range(1, 2.5)", 1, 5, "list.range(): from and to must be whole numbers, not 1 and 2.5")]
+    [InlineData("x = list.range(1, 100001)", 1, 5, "list.range(): a range has at most 100000 numbers, not 100001")]
+    [InlineData("x = list.range(\"1\", 2)", 1, 5, "list.range(): argument 1 must be a number, not a text")]
     [InlineData("dialog.message([1] < [2])", 1, 20, "compares two numbers or two texts, not a list and a list")]
     [InlineData("dialog.form(\"T\", \"A:\")", 1, 1, "dialog.form(): argument 2 must be a list, not a text")]
     [InlineData("dialog.form(\"T\", [])", 1, 1, "dialog.form(): the list of prompts is empty")]
