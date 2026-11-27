@@ -46,6 +46,25 @@ public class JsonFileVariableStoreTests : IDisposable
     }
 
     [Fact]
+    public void Set_AMap_IsAJsonObject_ReadBackWithItsNamesInOrder()
+    {
+        // Arrange
+        object map = ScriptValue.Map([
+            KeyValuePair.Create<string, object>("zeta", 1m),
+            KeyValuePair.Create<string, object>("alpha", new List<object> { "a" }.AsReadOnly()),
+        ]);
+
+        // Act
+        new JsonFileVariableStore(FilePath).Set("person", map);
+
+        // Assert
+        Assert.Contains("\"zeta\": 1", File.ReadAllText(FilePath));
+        Assert.True(new JsonFileVariableStore(FilePath).TryGet("person", out object? read));
+        Assert.True(ScriptValue.AreEqual(map, read!));
+        Assert.Equal(["zeta", "alpha"], ((IReadOnlyDictionary<string, object>)read!).Keys);
+    }
+
+    [Fact]
     public void Set_WritesReadableJson()
     {
         // Act
@@ -103,8 +122,7 @@ public class JsonFileVariableStoreTests : IDisposable
     [Theory]
     [InlineData("{ \"a\": ", "is not valid")]
     [InlineData("[1, 2]", "it must hold { \"name\": value, ... }")]
-    [InlineData("{ \"a\": null }", "'a' must be a number, a text, true/false or a list, not Null")]
-    [InlineData("{ \"a\": { \"b\": 1 } }", "'a' must be a number, a text, true/false or a list, not Object")]
+    [InlineData("{ \"a\": null }", "'a' must be a number, a text, true/false, a list or a map, not Null")]
     public void TryGet_WhenFileIsNotValid_SaysWhy(string json, string message)
     {
         // Arrange

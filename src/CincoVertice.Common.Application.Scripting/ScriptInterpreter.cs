@@ -113,21 +113,21 @@ public class ScriptInterpreter
         }
     }
 
-    /// <returns>What a return in them gave, or null when they ran to their end.</returns>
-    private async Task<Returned?> ExecuteBlockAsync(IReadOnlyList<Statement> statements)
+    /// <returns>The return, break or continue that left them, or null when they ran to their end.</returns>
+    private async Task<Jump?> ExecuteBlockAsync(IReadOnlyList<Statement> statements)
     {
         foreach (var statement in statements)
         {
-            if (await ExecuteAsync(statement) is Returned returned)
+            if (await ExecuteAsync(statement) is Jump jump)
             {
-                return returned;
+                return jump;
             }
         }
 
         return null;
     }
 
-    private async Task<Returned?> ExecuteAsync(Statement statement)
+    private async Task<Jump?> ExecuteAsync(Statement statement)
     {
         switch (statement)
         {
@@ -164,6 +164,12 @@ public class ScriptInterpreter
                     ? ScriptValue.Nothing
                     : await EvaluateAsync(returnStatement.Value));
 
+            case BreakStatement:
+                return LoopJump.Break;
+
+            case ContinueStatement:
+                return LoopJump.Continue;
+
             default:
                 throw new ArgumentException($"Unknown statement '{statement.GetType().Name}'", nameof(statement));
         }
@@ -171,7 +177,7 @@ public class ScriptInterpreter
         return null;
     }
 
-    private async Task<Returned?> ExecuteIfAsync(IfStatement ifStatement)
+    private async Task<Jump?> ExecuteIfAsync(IfStatement ifStatement)
     {
         foreach (var branch in ifStatement.Branches)
         {
@@ -184,8 +190,8 @@ public class ScriptInterpreter
         return await ExecuteBlockAsync(ifStatement.Else);
     }
 
-    /// <summary>The list is read once, at the start, so the loop always ends.</summary>
-    private async Task<Returned?> ExecuteForAsync(ForStatement forStatement)
+    /// <summary>The list is read once, at the start, so the loop always ends; break ends it, continue goes on.</summary>
+    private async Task<Jump?> ExecuteForAsync(ForStatement forStatement)
     {
         object value = await EvaluateOperandAsync(forStatement.List);
 
@@ -201,9 +207,16 @@ public class ScriptInterpreter
         {
             SetVariable(forStatement.Variable, item);
 
-            if (await ExecuteBlockAsync(forStatement.Body) is Returned returned)
+            Jump? jump = await ExecuteBlockAsync(forStatement.Body);
+
+            if (jump == LoopJump.Break)
             {
-                return returned;
+                break;
+            }
+
+            if (jump is Returned)
+            {
+                return jump;
             }
         }
 
@@ -258,7 +271,8 @@ public class ScriptInterpreter
 
         try
         {
-            return (await ExecuteBlockAsync(function.Body))?.Value ?? ScriptValue.Nothing;
+            // A break or continue never leaves a function: the parser puts them only in a for of it
+            return (await ExecuteBlockAsync(function.Body) as Returned)?.Value ?? ScriptValue.Nothing;
         }
         catch (ScriptException ex) when (definition.Source is string source && source != callerSource)
         {
@@ -276,8 +290,18 @@ public class ScriptInterpreter
         }
     }
 
+    /// <summary>What leaves the blocks it's in before their end: a return, a break or a continue.</summary>
+    private abstract record Jump;
+
     /// <summary>What a return gave: a value, or <see cref="ScriptValue.Nothing"/>.</summary>
-    private sealed record Returned(object Value);
+    private sealed record Returned(object Value) : Jump;
+
+    /// <summary>break, out of its for; continue, to its next item.</summary>
+    private sealed record LoopJump(bool IsBreak) : Jump
+    {
+        public static readonly LoopJump Break = new(true);
+        public static readonly LoopJump Continue = new(false);
+    }
 
     /// <summary>A function of the script, and the included script it's in, or null for the script that runs.</summary>
     private sealed record ScriptFunctionDefinition(FunctionStatement Function, string? Source);
@@ -294,6 +318,7 @@ public class ScriptInterpreter
             BinaryExpression binary => await EvaluateBinaryAsync(binary),
             CallExpression call => await CallAsync(call),
             ListExpression list => await EvaluateListAsync(list),
+            MapExpression map => await EvaluateMapAsync(map),
             IndexExpression index => await EvaluateIndexAsync(index),
             _ => throw new ArgumentException($"Unknown expression '{expression.GetType().Name}'", nameof(expression))
         };
@@ -344,15 +369,71 @@ public class ScriptInterpreter
     /// <summary>
     ///     list[index], where the first item is 1.
     /// </summary>
+    /// <summary>{name: value, ...}: each name a text, once.</summary>
+    private async Task<object> EvaluateMapAsync(MapExpression map)
+    {
+        Dictionary<string, object> values = new(StringComparer.OrdinalIgnoreCase);
+
+        foreach (MapEntry entry in map.Entries)
+        {
+            if (await EvaluateOperandAsync(entry.Name) is not string name)
+            {
+                throw new ScriptException(
+                    "A map's names are texts, in quotes: {\"name\": \"Ann\"}",
+                    entry.Name.Line,
+                    entry.Name.Column);
+            }
+
+            if (!values.TryAdd(name, await EvaluateOperandAsync(entry.Value)))
+            {
+                throw new ScriptException(
+                    $"The map has '{name}' twice: names are matched ignoring case",
+                    entry.Name.Line,
+                    entry.Name.Column);
+            }
+        }
+
+        return values.AsReadOnly();
+    }
+
+    /// <summary>map[name]: its value; a name it doesn't have is an error, which map.get avoids.</summary>
+    private static object MapItem(IReadOnlyDictionary<string, object> map, object name, IndexExpression index)
+    {
+        if (name is not string text)
+        {
+            throw new ScriptException(
+                $"A map's names are texts, not {ScriptValue.Describe(name)}",
+                index.Index.Line,
+                index.Index.Column);
+        }
+
+        if (map.TryGetValue(text, out object? value))
+        {
+            return value;
+        }
+
+        string names = map.Count == 0 ? "it has none" : $"it has {string.Join(", ", map.Keys)}";
+
+        throw new ScriptException(
+            $"The map has no '{text}': {names}; map.get(m, name, value) gives a value then",
+            index.Index.Line,
+            index.Index.Column);
+    }
+
     private async Task<object> EvaluateIndexAsync(IndexExpression index)
     {
         object target = await EvaluateOperandAsync(index.List);
         object position = await EvaluateOperandAsync(index.Index);
 
+        if (target is IReadOnlyDictionary<string, object> map)
+        {
+            return MapItem(map, position, index);
+        }
+
         if (target is not IReadOnlyList<object> list)
         {
             throw new ScriptException(
-                $"Only a list has items to pick with [ ], not {ScriptValue.Describe(target)}",
+                $"Only a list or a map has items to pick with [ ], not {ScriptValue.Describe(target)}",
                 index.Line,
                 index.Column);
         }
@@ -486,6 +567,13 @@ public class ScriptInterpreter
         if (isAdd && left is IReadOnlyList<object> leftList && right is IReadOnlyList<object> rightList)
         {
             return (IReadOnlyList<object>)[.. leftList, .. rightList];
+        }
+
+        // Both maps' names, the right one's value for a name in both
+        if (isAdd && left is IReadOnlyDictionary<string, object> leftMap
+            && right is IReadOnlyDictionary<string, object> rightMap)
+        {
+            return ScriptValue.Map([.. leftMap, .. rightMap]);
         }
 
         switch (binary.Operator)

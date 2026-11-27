@@ -58,6 +58,15 @@ public class ScriptLexerTests
     }
 
     [Fact]
+    public void Tokenize_ReadsBracesAndColons_AndANewLineInBracesContinuesTheLine()
+    {
+        Assert.Equal(
+            "Identifier m@1:1 | Operator =@1:3 | LeftBrace {@1:5 | Text a@1:6 | Colon :@1:9 | Number 1@1:11"
+            + " | Comma ,@1:12 | Keyword break@2:1 | RightBrace }@2:7 | NewLine@2:8 | EndOfScript@2:8",
+            Tokenize("m = {\"a\": 1,\nbreak }"));
+    }
+
+    [Fact]
     public void Tokenize_ReadsForInFunctionAndReturnAsKeywords()
     {
         Assert.Equal(

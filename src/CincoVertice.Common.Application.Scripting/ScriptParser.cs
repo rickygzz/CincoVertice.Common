@@ -7,7 +7,8 @@ namespace CincoVertice.Common.Application.Scripting;
 /// <summary>
 ///     Builds the statements of a script from the tokens of <see cref="ScriptLexer"/> (recursive descent).
 ///     <para>{Script}     ::= {Statement}*</para>
-///     <para>{Statement}  ::= ({Identifier} '=' {Expression} | {Call} | {If} | {For} | {Function} | {Return})
+///     <para>{Statement}  ::= ({Identifier} '=' {Expression} | {Call} | {If} | {For} | {Function} | {Return}
+///                            | {Jump})
 ///                            NewLine</para>
 ///     <para>{If}         ::= 'if' {Expression} NewLine {Statement}* ('elseif' {Expression} NewLine {Statement}*)*
 ///                            ('else' NewLine {Statement}*)? 'end'</para>
@@ -15,6 +16,7 @@ namespace CincoVertice.Common.Application.Scripting;
 ///     <para>{Function}   ::= 'function' {Identifier} '(' ({Identifier} (',' {Identifier})*)? ')' NewLine
 ///                            {Statement}* 'end' (only at the top of a script)</para>
 ///     <para>{Return}     ::= 'return' {Expression}? (only in a function)</para>
+///     <para>{Jump}       ::= 'break' | 'continue' (only in a for)</para>
 ///     <para>{Expression} ::= {And} ('or' {And})*</para>
 ///     <para>{And}        ::= {Not} ('and' {Not})*</para>
 ///     <para>{Not}        ::= 'not' {Not} | {Comparison}</para>
@@ -23,10 +25,11 @@ namespace CincoVertice.Common.Application.Scripting;
 ///     <para>{Product}    ::= {Unary} (('*' | '/' | '%') {Unary})*</para>
 ///     <para>{Unary}      ::= '-' {Unary} | {Postfix}</para>
 ///     <para>{Postfix}    ::= {Primary} ('[' {Expression} ']')*</para>
-///     <para>{Primary}    ::= {Number} | {Text} | 'true' | 'false' | {Identifier} | {Call} | {List}
+///     <para>{Primary}    ::= {Number} | {Text} | 'true' | 'false' | {Identifier} | {Call} | {List} | {Map}
 ///                          | '(' {Expression} ')'</para>
 ///     <para>{Call}       ::= {Identifier} '(' ({Expression} (',' {Expression})*)? ')'</para>
 ///     <para>{List}       ::= '[' ({Expression} (',' {Expression})*)? ']'</para>
+///     <para>{Map}        ::= '{' ({Expression} ':' {Expression} (',' {Expression} ':' {Expression})*)? '}'</para>
 /// </summary>
 public class ScriptParser
 {
@@ -47,6 +50,9 @@ public class ScriptParser
     private int _blockDepth;
     private bool _isInFunction;
 
+    // Inside a for of the function or script being read, where break and continue go
+    private int _loopDepth;
+
     private Token Current => _tokens[_index];
 
     /// <summary>
@@ -65,6 +71,7 @@ public class ScriptParser
         _index = 0;
         _blockDepth = 0;
         _isInFunction = false;
+        _loopDepth = 0;
 
         return ParseBlock();
     }
@@ -119,6 +126,10 @@ public class ScriptParser
         else if (IsKeyword("return"))
         {
             statement = ParseReturn();
+        }
+        else if (IsKeyword("break", "continue"))
+        {
+            statement = ParseLoopJump();
         }
         else if (start.Type == TokenType.Identifier && Peek(1) is { Type: TokenType.Operator, Value: "=" })
         {
@@ -196,7 +207,18 @@ public class ScriptParser
         _index++;
         var list = ParseExpression();
         ExpectEndOfStatement();
-        var body = ParseInnerBlock("end");
+        _loopDepth++;
+        List<Statement> body;
+
+        try
+        {
+            body = ParseInnerBlock("end");
+        }
+        finally
+        {
+            _loopDepth--;
+        }
+
         ExpectEnd("for", start);
 
         return new ForStatement(variable, list, body, start.Line, start.Column);
@@ -243,6 +265,9 @@ public class ScriptParser
         ExpectEndOfStatement();
         _isInFunction = true;
 
+        // Functions are only at the top, so no for is around one
+        _loopDepth = 0;
+
         try
         {
             var body = ParseBlock("end");
@@ -254,6 +279,44 @@ public class ScriptParser
         {
             _isInFunction = false;
         }
+    }
+
+    /// <summary>break or continue, alone on its line, inside a for of the same function.</summary>
+    private Statement ParseLoopJump()
+    {
+        Token start = Next();
+
+        if (_loopDepth == 0)
+        {
+            throw new ScriptException($"'{start.Value}' goes in a for", start.Line, start.Column);
+        }
+
+        return start.Value == "break"
+            ? new BreakStatement(start.Line, start.Column)
+            : new ContinueStatement(start.Line, start.Column);
+    }
+
+    /// <summary>{name: value, ...}: the names are expressions too, which must give texts when it runs.</summary>
+    private MapExpression ParseMap()
+    {
+        Token start = Next();
+        List<MapEntry> entries = [];
+
+        while (Current.Type != TokenType.RightBrace)
+        {
+            if (entries.Count > 0)
+            {
+                Expect(TokenType.Comma, "Missing ',' or '}' in the map");
+            }
+
+            var name = ParseExpression();
+            Expect(TokenType.Colon, "Expected ':' between a name and its value, as in {\"name\": \"Ann\"}");
+            entries.Add(new MapEntry(name, ParseExpression()));
+        }
+
+        _index++;
+
+        return new MapExpression(entries, start.Line, start.Column);
     }
 
     private ReturnStatement ParseReturn()
@@ -486,6 +549,9 @@ public class ScriptParser
                 Expect(TokenType.RightBracket, "Missing ']' to close the list");
 
                 return new ListExpression(items, token.Line, token.Column);
+
+            case TokenType.LeftBrace:
+                return ParseMap();
 
             default:
                 throw Error(token.Type is TokenType.NewLine or TokenType.EndOfScript

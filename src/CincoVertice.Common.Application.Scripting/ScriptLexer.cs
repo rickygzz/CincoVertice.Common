@@ -7,8 +7,8 @@ namespace CincoVertice.Common.Application.Scripting;
 
 /// <summary>
 ///     Splits a script into tokens. # starts a comment to the end of the line. A new line ends a statement, except
-///     inside parentheses or brackets, so a long call or list can span lines. Text literals use double quotes,
-///     with the escapes \" \\ \n and \t; a text of several lines goes between lines with """ and has no escapes.
+///     inside parentheses, brackets or braces, so a long call, list or map can span lines. Text literals use double
+///     quotes, with the escapes \" \\ \n and \t; a text of several lines goes between lines with """ and has no escapes.
 ///     A name can have dotted parts, as in the function clipboard.gettext.
 /// </summary>
 public static class ScriptLexer
@@ -16,7 +16,8 @@ public static class ScriptLexer
     private static readonly HashSet<string> _keywords =
         new(StringComparer.OrdinalIgnoreCase)
         {
-            "if", "elseif", "else", "end", "for", "in", "function", "return", "and", "or", "not", "true", "false",
+            "if", "elseif", "else", "end", "for", "in", "break", "continue", "function", "return", "and", "or", "not",
+            "true", "false",
         };
 
     private static readonly string[] _operators = ["==", "!=", "<=", ">=", "+", "-", "*", "/", "%", "=", "<", ">"];
@@ -115,9 +116,23 @@ public static class ScriptLexer
                     bracketDepth = Math.Max(0, bracketDepth - 1);
                     Add(TokenType.RightBracket, "]", 1);
                 }
+                else if (current == '{')
+                {
+                    bracketDepth++;
+                    Add(TokenType.LeftBrace, "{", 1);
+                }
+                else if (current == '}')
+                {
+                    bracketDepth = Math.Max(0, bracketDepth - 1);
+                    Add(TokenType.RightBrace, "}", 1);
+                }
                 else if (current == ',')
                 {
                     Add(TokenType.Comma, ",", 1);
+                }
+                else if (current == ':')
+                {
+                    Add(TokenType.Colon, ":", 1);
                 }
                 else
                 {

@@ -48,6 +48,17 @@ public class ScriptArguments
         throw Error($"argument {i + 1} must be a list, not {ScriptValue.Describe(_values[i])}");
     }
 
+    /// <exception cref="ScriptException">The argument is not a map.</exception>
+    public IReadOnlyDictionary<string, object> Map(int i)
+    {
+        if (_values[i] is IReadOnlyDictionary<string, object> map)
+        {
+            return map;
+        }
+
+        throw Error($"argument {i + 1} must be a map, not {ScriptValue.Describe(_values[i])}");
+    }
+
     /// <summary>Argument i, whatever its type.</summary>
     public object Value(int i) => _values[i];
 

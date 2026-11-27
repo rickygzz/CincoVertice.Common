@@ -231,6 +231,7 @@ public static class BuiltInFunctions
             new("text", 1, 1, a => Value(a.Text(0))),
             new("number", 1, 1, a => Value(ToNumber(a))),
         }
+        .Concat(ValueFunctions.Create())
         .ToDictionary(f => f.Name, StringComparer.OrdinalIgnoreCase);
     }
 

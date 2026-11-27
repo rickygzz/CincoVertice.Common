@@ -25,6 +25,8 @@ internal static class AstPrinter
             $"function {function.Name}({string.Join(", ", function.Parameters)}) {{ {Print(function.Body)} }}",
         ReturnStatement returnStatement =>
             returnStatement.Value is null ? "return" : $"return {Print(returnStatement.Value)}",
+        BreakStatement => "break",
+        ContinueStatement => "continue",
         _ => throw new ArgumentException($"Unknown statement {statement.GetType().Name}", nameof(statement)),
     };
 
@@ -47,6 +49,8 @@ internal static class AstPrinter
         BinaryExpression binary => $"{binary.Operator}({Print(binary.Left)}, {Print(binary.Right)})",
         CallExpression call => $"{call.Name}({string.Join(", ", call.Arguments.Select(Print))})",
         ListExpression list => $"[{string.Join(", ", list.Items.Select(Print))}]",
+        MapExpression map =>
+            $"{{{string.Join(", ", map.Entries.Select(entry => $"{Print(entry.Name)}: {Print(entry.Value)}"))}}}",
         IndexExpression index => $"Index({Print(index.List)}, {Print(index.Index)})",
         _ => throw new ArgumentException($"Unknown expression {expression.GetType().Name}", nameof(expression)),
     };

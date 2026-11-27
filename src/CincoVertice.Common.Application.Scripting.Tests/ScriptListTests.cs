@@ -134,7 +134,7 @@ public class ScriptListTests
     [InlineData("x = [1]\ndialog.message(x[2])", 2, 18, "the list has 1 item")]
     [InlineData("x = [1, 2]\ndialog.message(x[1.5])", 2, 18, "must be a whole number, not 1.5")]
     [InlineData("x = [1, 2]\ndialog.message(x[\"1\"])", 2, 18, "must be a whole number, not 1")]
-    [InlineData("x = \"abc\"\ndialog.message(x[1])", 2, 17, "Only a list has items")]
+    [InlineData("x = \"abc\"\ndialog.message(x[1])", 2, 17, "Only a list or a map has items")]
     [InlineData("x = [1]\nx[1] = 2", 2, 6, "A list's items can't be changed")]
     [InlineData("x = [1, 2", 1, 10, "Missing ']' to close the list")]
     [InlineData("dialog.message([1] + 2)", 1, 20, "'+' needs numbers, not a list")]

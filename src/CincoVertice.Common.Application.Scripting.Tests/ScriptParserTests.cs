@@ -100,6 +100,36 @@ public class ScriptParserTests
     }
 
     [Theory]
+    [InlineData(
+        "for x in xs\n    if x == 0\n        continue\n    end\n    break\nend",
+        "for x in xs { if Equal(x, 0) { continue }; break }")]
+    [InlineData("m = {\"a\": 1, \"b\": [2, 3]}", "m = {\"a\": 1, \"b\": [2, 3]}")]
+    [InlineData("m = {}", "m = {}")]
+    [InlineData("m = {\n    \"a\": 1,\n    k: x + 1\n}", "m = {\"a\": 1, k: Add(x, 1)}")]
+    [InlineData("x = m[\"a\"][1]", "x = Index(Index(m, \"a\"), 1)")]
+    public void Parse_ReadsBreakContinueAndMaps(string source, string expected)
+    {
+        Assert.Equal(expected, AstPrinter.Print(Parse(source)));
+    }
+
+    [Theory]
+    [InlineData("break", 1, 1, "'break' goes in a for")]
+    [InlineData("if true\n    continue\nend", 2, 5, "'continue' goes in a for")]
+    [InlineData("for x in xs\nend\nbreak", 3, 1, "'break' goes in a for")]
+    [InlineData("for x in xs\n    break 1\nend", 2, 11, "Expected the end of the line")]
+    [InlineData("m = {\"a\" 1}", 1, 10, "Expected ':' between a name and its value")]
+    [InlineData("m = {\"a\": 1 \"b\": 2}", 1, 13, "Missing ',' or '}' in the map")]
+    public void Parse_ReportsBreakAndMapErrorsWithPosition(string source, int line, int column, string message)
+    {
+        // Act
+        var error = Assert.Throws<ScriptException>(() => Parse(source));
+
+        // Assert
+        Assert.Equal((line, column), (error.Line, error.Column));
+        Assert.Contains(message, error.Message);
+    }
+
+    [Theory]
     [InlineData("for w ws\nend", 1, 7, "Expected 'in' after 'for w'")]
     [InlineData("for in ws\nend", 1, 5, "'in' is a word of the language")]
     [InlineData("for my.w in ws\nend", 1, 5, "A for name can't contain '.'")]

@@ -107,7 +107,9 @@ public sealed class JsonFileVariableStore : IScriptVariableStore
         JsonValueKind.True => true,
         JsonValueKind.False => false,
         JsonValueKind.Array => element.EnumerateArray().Select(item => FromJson(item, name)).ToList().AsReadOnly(),
-        _ => throw Invalid($"'{name}' must be a number, a text, true/false or a list, not {element.ValueKind}"),
+        JsonValueKind.Object => ScriptValue.Map(element.EnumerateObject()
+            .Select(property => KeyValuePair.Create(property.Name, FromJson(property.Value, name)))),
+        _ => throw Invalid($"'{name}' must be a number, a text, true/false, a list or a map, not {element.ValueKind}"),
     };
 
     /// <summary>
@@ -159,6 +161,18 @@ public sealed class JsonFileVariableStore : IScriptVariableStore
                 }
 
                 writer.WriteEndArray();
+                break;
+
+            case IReadOnlyDictionary<string, object> map:
+                writer.WriteStartObject();
+
+                foreach (var (name, item) in map)
+                {
+                    writer.WritePropertyName(name);
+                    WriteValue(writer, item);
+                }
+
+                writer.WriteEndObject();
                 break;
 
             default:
