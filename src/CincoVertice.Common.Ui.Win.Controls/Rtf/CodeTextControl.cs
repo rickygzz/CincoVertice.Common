@@ -57,6 +57,10 @@ public class CodeTextControl : RichTextBox
     [DllImport("user32.dll", CharSet = CharSet.Auto)]
     private static extern nint SendMessage(nint hWnd, int wMsg, nint wParam, ref Point lParam);
 
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetUpdateRect(nint hWnd, out UpdateRect rect, [MarshalAs(UnmanagedType.Bool)] bool erase);
+
     public CodeTextControl()
     {
         Multiline = true;
@@ -95,9 +99,21 @@ public class CodeTextControl : RichTextBox
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
     public int GutterWidth => _gutterWidth;
 
+    /// <summary>
+    ///     Shows these marks instead. All the control is painted again, but only when they changed: they're checked again
+    ///     after each pause in typing, and usually come back the same. A mark that moved may have left its line's pixels
+    ///     behind, moved with the text by a line added above it.
+    /// </summary>
     public void SetMarks(IEnumerable<CodeMark> marks)
     {
-        _marks = [.. marks];
+        List<CodeMark> given = [.. marks];
+
+        if (given.SequenceEqual(_marks))
+        {
+            return;
+        }
+
+        _marks = given;
         Invalidate();
     }
 
@@ -283,18 +299,31 @@ public class CodeTextControl : RichTextBox
 
     protected override void WndProc(ref Message m)
     {
+        if (m.Msg == WM_PAINT)
+        {
+            // Read before RichTextBox paints, which empties it
+            Rectangle painted = GetUpdateRect(Handle, out UpdateRect area, false)
+                ? Rectangle.FromLTRB(area.Left, area.Top, area.Right, area.Bottom)
+                : Rectangle.Empty;
+
+            base.WndProc(ref m);
+
+            if (!painted.IsEmpty)
+            {
+                // Only where RichTextBox painted: elsewhere the marks are there already, and drawn again over
+                // themselves, their smoothed edges would grow darker
+                using Graphics graphics = Graphics.FromHwnd(Handle);
+                graphics.SetClip(painted);
+                DrawOverlay(graphics);
+            }
+
+            return;
+        }
+
         base.WndProc(ref m);
 
         switch (m.Msg)
         {
-            case WM_PAINT:
-                using (Graphics graphics = Graphics.FromHwnd(Handle))
-                {
-                    DrawOverlay(graphics);
-                }
-
-                break;
-
             // Scrolling moves the pixels of what was painted over the control, without a full paint
             case WM_HSCROLL:
                 InvalidateMarks();
@@ -468,15 +497,25 @@ public class CodeTextControl : RichTextBox
     }
 
     /// <summary>
-    ///     Paints the whole control again, for the marks drawn over the text, but only when there are some: RichTextBox
-    ///     paints what changes itself, and painting all of it erases all of it first, which a slower computer shows as
-    ///     the text blinking at every key, scroll or selection.
+    ///     Paints again where the marks on the screen are, as RichTextBox may have painted over them, as it draws a key
+    ///     typed or a selection at once; only there: painting all of it erases all of it first, which a slower computer
+    ///     shows as the text blinking at every key, scroll or selection.
     /// </summary>
     private void InvalidateMarks()
     {
-        if (_marks.Count > 0)
+        if (_marks.Count == 0 || !IsHandleCreated)
         {
-            Invalidate();
+            return;
+        }
+
+        (int firstLine, int lastLine) = ShownLines();
+        string text = Text;
+
+        foreach (CodeMark mark in _marks.Where(mark => mark.Line - 1 >= firstLine && mark.Line - 1 <= lastLine))
+        {
+            (int left, int right, int bottom) = SquiggleOf(text, mark);
+
+            Invalidate(Rectangle.FromLTRB(left - 1, bottom - SquiggleHeight - 1, right + 1, bottom + 2));
         }
     }
 
@@ -648,7 +687,7 @@ public class CodeTextControl : RichTextBox
         GraphicsState state = graphics.Save();
 
         graphics.SmoothingMode = SmoothingMode.AntiAlias;
-        graphics.SetClip(new Rectangle(_gutterWidth, 0, ClientSize.Width - _gutterWidth, ClientSize.Height));
+        graphics.IntersectClip(new Rectangle(_gutterWidth, 0, ClientSize.Width - _gutterWidth, ClientSize.Height));
 
         foreach (CodeMark mark in visible)
         {
@@ -660,16 +699,23 @@ public class CodeTextControl : RichTextBox
 
     private void DrawMark(Graphics graphics, string text, CodeMark mark)
     {
+        (int left, int right, int bottom) = SquiggleOf(text, mark);
+
+        using var pen = new Pen(mark.Color ?? SquiggleColor);
+        graphics.DrawLines(pen, SquigglePoints(left, right, bottom));
+    }
+
+    /// <summary>Where a mark's squiggle goes, under its part of its line, which must exist.</summary>
+    private (int Left, int Right, int Bottom) SquiggleOf(string text, CodeMark mark)
+    {
         int line = mark.Line - 1;
         int lineStart = GetFirstCharIndexFromLine(line);
         (int start, int length) = mark.FindRange(LineText(text, line));
 
         Point from = GetPositionFromCharIndex(lineStart + start);
         int right = length == 0 ? from.X + BlankMarkWidth : RightOf(text, lineStart + start + length - 1);
-        int bottom = from.Y + ShownFont.Height;
 
-        using var pen = new Pen(mark.Color ?? SquiggleColor);
-        graphics.DrawLines(pen, SquigglePoints(from.X, right, bottom));
+        return (from.X, right, from.Y + ShownFont.Height);
     }
 
     private int RightOf(string text, int index)
@@ -724,5 +770,15 @@ public class CodeTextControl : RichTextBox
         _ = SendMessage(Handle, EM_SETMARGINS, EC_LEFTMARGIN, (int)Math.Ceiling((_gutterWidth + TextGap) / _zoom));
         PlaceGutter();
         Invalidate();
+    }
+
+    // RECT, as GetUpdateRect writes it
+    [StructLayout(LayoutKind.Sequential)]
+    private struct UpdateRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
     }
 }
