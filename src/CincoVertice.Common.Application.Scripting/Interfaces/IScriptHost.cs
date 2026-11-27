@@ -1,4 +1,5 @@
-﻿using CincoVertice.Common.Application.Scripting.Models;
+﻿using System.Drawing;
+using CincoVertice.Common.Application.Scripting.Models;
 
 namespace CincoVertice.Common.Application.Scripting.Interfaces;
 
@@ -154,4 +155,75 @@ public interface IScriptHost
     /// <summary>Whether there's a file at the path; a folder isn't one.</summary>
     /// <param name="path">As for <see cref="ReadFile"/>.</param>
     bool FileExists(string path);
+
+    // Mouse, windows' places and sizes: in screen pixels, the same on every monitor whatever its scaling
+
+    /// <summary>Where the mouse pointer is.</summary>
+    Point GetMousePosition();
+
+    /// <summary>Puts the mouse pointer at the point.</summary>
+    void MoveMouse(Point point);
+
+    /// <summary>Presses a mouse button where the pointer is, or lets it go.</summary>
+    void PressMouseButton(ScriptMouseButton button, bool isDown);
+
+    /// <summary>Turns the mouse wheel under the pointer: up (away from the user) for a positive number.</summary>
+    /// <param name="notches">How many of the wheel's steps.</param>
+    void ScrollMouse(int notches);
+
+    /// <summary>Where the window is and how large, as the user sees it, without invisible borders.</summary>
+    /// <returns>Null when it's closed.</returns>
+    Rectangle? GetWindowBounds(long window);
+
+    /// <summary>Moves and sizes the window so that what the user sees of it fills the bounds; restored first.</summary>
+    /// <exception cref="ArgumentException">The window is closed, or Windows refused; the message says why.</exception>
+    void SetWindowBounds(long window, Rectangle bounds);
+
+    /// <summary>The windows the user can switch to, from the one in front.</summary>
+    IReadOnlyList<long> GetWindows();
+
+    /// <summary>The name of the window's program, as "notepad"; empty when it's closed.</summary>
+    string GetWindowProcess(long window);
+
+    /// <summary>Ends every program running with the name at once, without asking it to save.</summary>
+    /// <returns>How many were ended.</returns>
+    int EndProcesses(string processName);
+
+    /// <summary>Starts a program and waits for it to end.</summary>
+    /// <returns>Its exit code.</returns>
+    /// <exception cref="TimeoutException">It's still running after the milliseconds; it's left running.</exception>
+    Task<int> RunAndWaitAsync(string program, string arguments, int milliseconds);
+
+    /// <summary>Copies a file.</summary>
+    /// <param name="from">As for <see cref="ReadFile"/>.</param>
+    /// <param name="to">As for <see cref="ReadFile"/>: the new file's path, whose folder must exist.</param>
+    /// <param name="replace">True to replace a file that's there; else that's an error.</param>
+    /// <exception cref="IOException">It can't be copied; the message says why.</exception>
+    /// <exception cref="UnauthorizedAccessException">The user may not.</exception>
+    void CopyFile(string from, string to, bool replace);
+
+    /// <summary>Moves or renames a file, as <see cref="CopyFile"/> copies it.</summary>
+    void MoveFile(string from, string to, bool replace);
+
+    /// <summary>Moves a file to the Recycle Bin, where the user can still get it back.</summary>
+    /// <exception cref="IOException">It's not there, or can't be deleted; the message says why.</exception>
+    void DeleteFile(string path);
+
+    /// <param name="path">As for <see cref="ReadFile"/>.</param>
+    bool FolderExists(string path);
+
+    /// <summary>Creates the folder, and those it's in; nothing when it exists.</summary>
+    void CreateFolder(string path);
+
+    /// <summary>The full paths of the folder's files whose names match the pattern, as "*.txt", in name order.</summary>
+    /// <exception cref="IOException">The folder isn't there; the message says so.</exception>
+    IReadOnlyList<string> GetFiles(string folder, string pattern);
+
+    /// <summary>The full paths of the folders in the folder, in name order.</summary>
+    IReadOnlyList<string> GetFolders(string folder);
+
+    /// <summary>Asks for a file to open or save, or a folder.</summary>
+    /// <param name="value">For a file to open, the pattern of the files shown, as "*.txt"; to save, the name to start with.</param>
+    /// <returns>The full path chosen; null when the user cancels.</returns>
+    Task<string?> ChoosePathAsync(ScriptPathDialog dialog, string title, string value);
 }

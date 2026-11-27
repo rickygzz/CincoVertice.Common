@@ -1,4 +1,5 @@
-﻿using System.Globalization;
+﻿using System.Drawing;
+using System.Globalization;
 using CincoVertice.Common.Application.Scripting.Interfaces;
 using CincoVertice.Common.Application.Scripting.Models;
 
@@ -18,6 +19,18 @@ public static class BuiltInFunctions
 
     // Enough for any loop a script runs, small enough to be a mistake past it
     private const int MaxRangeLength = 100_000;
+
+    // Beyond any screen's pixels; a click repeated more is a mistake; a wheel turned further, too
+    private const int MaxPixel = 100_000;
+    private const int MaxClickTimes = 10;
+    private const int MaxScrollNotches = 100;
+
+    // A drag: the steps the pointer moves in, and the time between them
+    private const int DragSteps = 10;
+    private const int DragStepMilliseconds = 10;
+
+    // How often window.wait and the like look again
+    private const int PollMilliseconds = 100;
 
     // system.waitidle measures the load over this long at a time, so a short peak doesn't count as busy
     public const int LoadSampleMilliseconds = 5000;
@@ -97,6 +110,33 @@ public static class BuiltInFunctions
             new("window.maximize", 1, 1, a => Change(host, a, ScriptWindowChange.Maximize)),
             new("window.restore", 1, 1, a => Change(host, a, ScriptWindowChange.Restore)),
             new("window.close", 1, 1, a => Change(host, a, ScriptWindowChange.Close)),
+            // position(w): [x, y, width, height] as the user sees it, in screen pixels
+            new("window.position", 1, 1, a => Value(Numbers(BoundsOf(host, a)))),
+            new("window.move", 3, 3, a => Done(() =>
+                host.SetWindowBounds(WindowOf(a, 0), BoundsOf(host, a) with { X = Pixel(a, 1), Y = Pixel(a, 2) }))),
+            new("window.resize", 3, 3, a => Done(() => host.SetWindowBounds(
+                WindowOf(a, 0),
+                BoundsOf(host, a) with { Width = Size(a, 1, "the width"), Height = Size(a, 2, "the height") }))),
+            new("window.list", 0, 0, _ => Value(Numbers(host.GetWindows()))),
+            new("window.process", 1, 1, a => Value(host.GetWindowProcess(WindowOf(a, 0)))),
+            // wait(title, seconds): the window once one with the title shows, or 0 when the seconds run out
+            new("window.wait", 2, 2, a => WaitForWindowAsync(host, a)),
+            new("window.waitclose", 2, 2, a => WaitUntilAsync(
+                host,
+                Seconds(a, 1),
+                () => host.GetWindowState(WindowOf(a, 0)) == ScriptWindowState.Closed)),
+
+            // mouse: in screen pixels; or, with a window's number after them, from its top left corner
+            new("mouse.position", 0, 0, _ => Value(Numbers(host.GetMousePosition()))),
+            new("mouse.move", 2, 3, a => Done(() => host.MoveMouse(PointOf(host, a, 0)))),
+            new("mouse.click", 0, 2, a => Done(() => Click(host, a))),
+            new("mouse.down", 0, 1, a => Done(() => host.PressMouseButton(ButtonOf(a, 0), true))),
+            new("mouse.up", 0, 1, a => Done(() => host.PressMouseButton(ButtonOf(a, 0), false))),
+            // drag(x, y): the left button held from where the pointer is to there
+            new("mouse.drag", 2, 3, a => DragAsync(host, a)),
+            // scroll(3) up, scroll(-3) down, in the wheel's steps
+            new("mouse.scroll", 1, 1, a => Done(() =>
+                host.ScrollMouse((int)Whole(a, 0, "the steps", -MaxScrollNotches, MaxScrollNotches)))),
 
             // process: programs running, by the name of their exe
             new("process.isrunning", 1, 1, a => Value(host.IsProcessRunning(ProcessName(a)))),
@@ -104,9 +144,19 @@ public static class BuiltInFunctions
                 Value(host.GetProcessWindows(ProcessName(a)).FirstOrDefault())),
             new("process.windows", 1, 1, a => Value(host.GetProcessWindows(ProcessName(a))
                 .Select(window => (object)(decimal)window).ToList().AsReadOnly())),
+            // end(name): every program running with the name, at once; how many
+            new("process.end", 1, 1, a => Value(host.EndProcesses(ProcessName(a)))),
+            new("process.waitclose", 2, 2, a =>
+            {
+                string name = ProcessName(a);
+
+                return WaitUntilAsync(host, Seconds(a, 1), () => !host.IsProcessRunning(name));
+            }),
 
             new("shell.open", 1, 1, a => Done(() => host.Open(a.Text(0)))),
             new("shell.run", 1, 2, a => Done(() => host.Run(a.Text(0), a.Text(1, string.Empty)))),
+            // runwait(program, arguments): its exit code, once it ends
+            new("shell.runwait", 1, 2, a => RunAndWaitAsync(host, a)),
 
             new("tray.notify", 1, 1, a => Done(() => host.Notify(a.Text(0)))),
 
@@ -115,6 +165,24 @@ public static class BuiltInFunctions
             new("file.write", 2, 2, a => Done(() => host.WriteFile(FilePath(a), a.Text(1)))),
             new("file.append", 2, 2, a => Done(() => host.AppendFile(FilePath(a), a.Text(1)))),
             new("file.exists", 1, 1, a => Value(host.FileExists(FilePath(a)))),
+            // copy(from, to), copy(from, to, true) to replace a file that's there; move the same
+            new("file.copy", 2, 3, a => Done(() => host.CopyFile(FilePath(a), PathAt(a, 1), ReplacesExisting(a)))),
+            new("file.move", 2, 3, a => Done(() => host.MoveFile(FilePath(a), PathAt(a, 1), ReplacesExisting(a)))),
+            // delete(path): to the Recycle Bin
+            new("file.delete", 1, 1, a => Done(() => host.DeleteFile(FilePath(a)))),
+            // name("C:\\in\\a.txt") is "a.txt": a path's last part, or a folder's name
+            new("file.name", 1, 1, a => Value(Path.GetFileName(FilePath(a).TrimEnd('\\', '/')))),
+
+            new("folder.exists", 1, 1, a => Value(host.FolderExists(FolderPath(a)))),
+            new("folder.create", 1, 1, a => Done(() => host.CreateFolder(FolderPath(a)))),
+            // files(path), files(path, "*.txt"): full paths, in name order
+            new("folder.files", 1, 2, a => Value(Texts(host.GetFiles(FolderPath(a), a.Text(1, "*"))))),
+            new("folder.folders", 1, 1, a => Value(Texts(host.GetFolders(FolderPath(a))))),
+
+            // openfile(title, "*.txt"), savefile(title, name), folder(title): the full path; Cancel stops the script
+            new("dialog.openfile", 1, 2, a => ChoosePathAsync(host, a, ScriptPathDialog.OpenFile, "*.*")),
+            new("dialog.savefile", 1, 2, a => ChoosePathAsync(host, a, ScriptPathDialog.SaveFile, string.Empty)),
+            new("dialog.folder", 1, 1, a => ChoosePathAsync(host, a, ScriptPathDialog.Folder, string.Empty)),
 
             // date: now, as text, and any date written as you like
             new("date.now", 0, 0, _ => Value(host.Now.ToString(DateFormat, CultureInfo.InvariantCulture))),
@@ -398,12 +466,176 @@ public static class BuiltInFunctions
         return name.Length > 0 ? name : throw a.Error("the program's name is empty, e.g. \"notepad\"");
     }
 
-    private static string FilePath(ScriptArguments a)
+    private static string FilePath(ScriptArguments a) => PathAt(a, 0);
+
+    private static string PathAt(ScriptArguments a, int index)
     {
-        string path = a.Text(0).Trim();
+        string path = a.Text(index).Trim();
 
         return path.Length > 0 ? path : throw a.Error("the file name is empty");
     }
+
+    private static string FolderPath(ScriptArguments a)
+    {
+        string path = a.Text(0).Trim();
+
+        return path.Length > 0 ? path : throw a.Error("the folder name is empty");
+    }
+
+    private static bool ReplacesExisting(ScriptArguments a) =>
+        a.Count < 3 || (a.Value(2) is bool replace ? replace : throw a.Error("argument 3 must be true or false"));
+
+    private static IReadOnlyList<object> Texts(IEnumerable<string> texts) =>
+        texts.Select(text => (object)text).ToList().AsReadOnly();
+
+    private static IReadOnlyList<object> Numbers(IEnumerable<long> numbers) =>
+        numbers.Select(number => (object)(decimal)number).ToList().AsReadOnly();
+
+    private static IReadOnlyList<object> Numbers(Point point) => [(decimal)point.X, (decimal)point.Y];
+
+    private static IReadOnlyList<object> Numbers(Rectangle bounds) =>
+        [(decimal)bounds.X, (decimal)bounds.Y, (decimal)bounds.Width, (decimal)bounds.Height];
+
+    /// <summary>Where the window of the first argument is, and how large; a closed one is an error.</summary>
+    private static Rectangle BoundsOf(IScriptHost host, ScriptArguments a) =>
+        host.GetWindowBounds(WindowOf(a, 0)) ?? throw a.Error("the window is closed.");
+
+    // A place on the screen: a whole number, which may be negative, left of or above the main monitor
+    private static int Pixel(ScriptArguments a, int index) =>
+        (int)Whole(a, index, $"argument {index + 1}", -MaxPixel, MaxPixel);
+
+    private static int Size(ScriptArguments a, int index, string what) => (int)Whole(a, index, what, 1, MaxPixel);
+
+    /// <summary>The point of arguments index and index + 1; from the top left of the window after them, if any.</summary>
+    private static Point PointOf(IScriptHost host, ScriptArguments a, int index)
+    {
+        var point = new Point(Pixel(a, index), Pixel(a, index + 1));
+
+        if (a.Count <= index + 2)
+        {
+            return point;
+        }
+
+        Rectangle window = host.GetWindowBounds(WindowOf(a, index + 2)) ?? throw a.Error("the window is closed.");
+
+        return new Point(window.X + point.X, window.Y + point.Y);
+    }
+
+    private static ScriptMouseButton ButtonOf(ScriptArguments a, int index)
+    {
+        if (a.Count <= index)
+        {
+            return ScriptMouseButton.Left;
+        }
+
+        return a.Text(index).Trim().ToLowerInvariant() switch
+        {
+            "left" => ScriptMouseButton.Left,
+            "right" => ScriptMouseButton.Right,
+            "middle" => ScriptMouseButton.Middle,
+            _ => throw a.Error($"the button must be \"left\", \"right\" or \"middle\", not \"{a.Text(index)}\""),
+        };
+    }
+
+    /// <summary>click(), click("right"), click("left", 2) for a double click: each a press and a release.</summary>
+    private static void Click(IScriptHost host, ScriptArguments a)
+    {
+        ScriptMouseButton button = ButtonOf(a, 0);
+        int times = a.Count > 1 ? (int)Whole(a, 1, "the times", 1, MaxClickTimes) : 1;
+
+        for (int i = 0; i < times; i++)
+        {
+            host.PressMouseButton(button, true);
+            host.PressMouseButton(button, false);
+        }
+    }
+
+    /// <summary>
+    ///     The left button pressed where the pointer is, moved there in steps, as a hand moves it: programs that follow
+    ///     the drag see it go, not jump. Let go even when a step fails, so the button isn't left held.
+    /// </summary>
+    private static async Task<object> DragAsync(IScriptHost host, ScriptArguments a)
+    {
+        Point to = PointOf(host, a, 0);
+        Point from = host.GetMousePosition();
+
+        host.PressMouseButton(ScriptMouseButton.Left, true);
+
+        try
+        {
+            for (int step = 1; step <= DragSteps; step++)
+            {
+                host.MoveMouse(new Point(
+                    from.X + (to.X - from.X) * step / DragSteps,
+                    from.Y + (to.Y - from.Y) * step / DragSteps));
+                await host.WaitAsync(DragStepMilliseconds);
+            }
+        }
+        finally
+        {
+            host.PressMouseButton(ScriptMouseButton.Left, false);
+        }
+
+        return ScriptValue.Nothing;
+    }
+
+    // Seconds to wait, from 0 to the longest wait, as milliseconds
+    private static int Seconds(ScriptArguments a, int index)
+    {
+        decimal seconds = a.Number(index);
+
+        if (seconds < 0 || seconds * 1000 > MaxWaitMilliseconds)
+        {
+            throw a.Error($"the seconds must be from 0 to {MaxWaitMilliseconds / 1000}");
+        }
+
+        return (int)(seconds * 1000);
+    }
+
+    /// <summary>Looks every <see cref="PollMilliseconds"/> until it's true (true), or the time runs out (false).</summary>
+    private static async Task<object> WaitUntilAsync(IScriptHost host, int milliseconds, Func<bool> isDone)
+    {
+        for (int waited = 0; !isDone(); waited += PollMilliseconds)
+        {
+            if (waited >= milliseconds)
+            {
+                return false;
+            }
+
+            await host.WaitAsync(PollMilliseconds);
+        }
+
+        return true;
+    }
+
+    private static async Task<object> WaitForWindowAsync(IScriptHost host, ScriptArguments a)
+    {
+        string title = TitlePart(a);
+        long window = 0;
+
+        await WaitUntilAsync(host, Seconds(a, 1), () => (window = host.FindWindow(title)) != 0);
+
+        return (decimal)window;
+    }
+
+    private static async Task<object> RunAndWaitAsync(IScriptHost host, ScriptArguments a)
+    {
+        try
+        {
+            return (decimal)await host.RunAndWaitAsync(a.Text(0), a.Text(1, string.Empty), MaxWaitMilliseconds);
+        }
+        catch (TimeoutException)
+        {
+            throw a.Error($"{a.Text(0)} still runs after {MaxWaitMilliseconds / 60000} minutes; it's left running");
+        }
+    }
+
+    private static async Task<object> ChoosePathAsync(
+        IScriptHost host,
+        ScriptArguments a,
+        ScriptPathDialog dialog,
+        string defaultValue) =>
+        await host.ChoosePathAsync(dialog, a.Text(0), a.Text(1, defaultValue)) ?? throw new ScriptStopException();
 
     /// <summary>
     ///     Brings the window to the front, or starts the program and waits for its window, up to
@@ -483,9 +715,6 @@ public static class BuiltInFunctions
     }
 
     /// <summary>
-    ///     Runs another script. An error in it is reported at this call, with its place in the other script.
-    /// </summary>
-    /// <summary>
     ///     list.range(from, to): from, from + 1, ... to; empty when to is less than from. At most
     ///     <see cref="MaxRangeLength"/> numbers, so a mistyped end can't fill the memory.
     /// </summary>
@@ -515,6 +744,9 @@ public static class BuiltInFunctions
         return numbers.AsReadOnly();
     }
 
+    /// <summary>
+    ///     Runs another script. An error in it is reported at this call, with its place in the other script.
+    /// </summary>
     private static async Task<object> IncludeAsync(Func<string, Task> includeAsync, ScriptArguments a)
     {
         string name = a.Text(0).Trim();

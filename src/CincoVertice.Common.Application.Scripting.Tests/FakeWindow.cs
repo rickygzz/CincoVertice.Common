@@ -1,4 +1,5 @@
-﻿using CincoVertice.Common.Application.Scripting.Models;
+﻿using System.Drawing;
+using CincoVertice.Common.Application.Scripting.Models;
 
 namespace CincoVertice.Common.Application.Scripting.Tests;
 
@@ -12,4 +13,6 @@ internal sealed class FakeWindow(string title, string process)
     public ScriptWindowState State { get; set; } = ScriptWindowState.Normal;
 
     public bool IsOnTop { get; set; }
+
+    public Rectangle Bounds { get; set; } = new(100, 100, 800, 600);
 }

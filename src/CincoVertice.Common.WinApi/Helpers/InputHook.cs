@@ -11,6 +11,9 @@ namespace CincoVertice.Common.WinApi.Helpers;
 /// </summary>
 public sealed class InputHook : IDisposable
 {
+    // KBDLLHOOKSTRUCT.flags: the key was sent by a program, not typed
+    private const uint LlkhfInjected = 0x10;
+
     // Windows calls them until the hooks are removed, so they must stay alive that long
     private readonly User32.LowLevelHookProc _mouseProc;
     private readonly User32.LowLevelHookProc _keyboardProc;
@@ -50,6 +53,12 @@ public sealed class InputHook : IDisposable
 
     /// <summary>Raised when a key goes down, with its virtual key code.</summary>
     public event EventHandler<Keys>? KeyDown;
+
+    /// <summary>
+    ///     Raised when a key goes down, before <see cref="KeyDown"/>, saying whether a program sent it; a handler can keep
+    ///     it from the program it's meant for (<see cref="HookKeyEventArgs.Handled"/>).
+    /// </summary>
+    public event EventHandler<HookKeyEventArgs>? KeyPressed;
 
     /// <summary>Raised when a key goes up, with its virtual key code.</summary>
     public event EventHandler<Keys>? KeyUp;
@@ -100,7 +109,15 @@ public sealed class InputHook : IDisposable
             if (message is User32.WM_KEYDOWN or User32.WM_SYSKEYDOWN)
             {
                 var input = Marshal.PtrToStructure<User32.KBDLLHOOKSTRUCT>(lParam);
+                var pressed = new HookKeyEventArgs((Keys)input.vkCode, (input.flags & LlkhfInjected) != 0);
+
+                KeyPressed?.Invoke(this, pressed);
                 KeyDown?.Invoke(this, (Keys)input.vkCode);
+
+                if (pressed.Handled)
+                {
+                    return 1;
+                }
             }
             else if (message is User32.WM_KEYUP or User32.WM_SYSKEYUP)
             {

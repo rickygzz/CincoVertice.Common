@@ -1,4 +1,5 @@
-﻿using CincoVertice.Common.Application.Scripting.Interfaces;
+﻿using System.Drawing;
+using CincoVertice.Common.Application.Scripting.Interfaces;
 using CincoVertice.Common.Application.Scripting.Models;
 
 namespace CincoVertice.Common.Application.Scripting.Tests;
@@ -136,6 +137,7 @@ internal sealed class FakeScriptHost : IScriptHost
     public Task WaitAsync(int milliseconds)
     {
         Calls.Add($"wait: {milliseconds}");
+        OnWait?.Invoke();
 
         return Task.CompletedTask;
     }
@@ -289,6 +291,129 @@ internal sealed class FakeScriptHost : IScriptHost
         Calls.Add($"ontop: {window} {changed.IsOnTop}");
 
         return changed.IsOnTop;
+    }
+
+    /// <summary>Run at each wait, e.g. to open a window a script waits for.</summary>
+    public Action? OnWait { get; set; }
+
+    public Point MousePosition { get; set; } = new(10, 20);
+
+    public Point GetMousePosition() => MousePosition;
+
+    public void MoveMouse(Point point)
+    {
+        MousePosition = point;
+        Calls.Add($"mouse: {point.X}, {point.Y}");
+    }
+
+    public void PressMouseButton(ScriptMouseButton button, bool isDown) =>
+        Calls.Add($"{(isDown ? "down" : "up")}: {button.ToString().ToLowerInvariant()}");
+
+    public void ScrollMouse(int notches) => Calls.Add($"scroll: {notches}");
+
+    public Rectangle? GetWindowBounds(long window) =>
+        NumberedWindows.TryGetValue(window, out FakeWindow? shown) ? shown.Bounds : null;
+
+    public void SetWindowBounds(long window, Rectangle bounds)
+    {
+        if (!NumberedWindows.TryGetValue(window, out FakeWindow? changed))
+        {
+            throw new ArgumentException("the window is closed.");
+        }
+
+        changed.Bounds = bounds;
+        Calls.Add($"bounds: {window} {bounds.X}, {bounds.Y}, {bounds.Width}, {bounds.Height}");
+    }
+
+    public IReadOnlyList<long> GetWindows() => [.. NumberedWindows.Keys];
+
+    public string GetWindowProcess(long window) =>
+        NumberedWindows.TryGetValue(window, out FakeWindow? shown) ? shown.Process : string.Empty;
+
+    public int EndProcesses(string processName)
+    {
+        List<long> ended = [.. NumberedWindows.Where(pair => Is(pair.Value, processName)).Select(pair => pair.Key)];
+
+        ended.ForEach(window => NumberedWindows.Remove(window));
+        Calls.Add($"end: {processName}");
+
+        return ended.Count;
+    }
+
+    /// <summary>The exit code runwait gives; null to have the program run too long.</summary>
+    public int? ExitCode { get; set; } = 0;
+
+    public Task<int> RunAndWaitAsync(string program, string arguments, int milliseconds)
+    {
+        Calls.Add($"runwait: {program} [{arguments}] {milliseconds}");
+
+        return ExitCode is int code ? Task.FromResult(code) : throw new TimeoutException();
+    }
+
+
+    public HashSet<string> Folders { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    public void CopyFile(string from, string to, bool replace) => CopyOrMove("copy", from, to, replace);
+
+    public void MoveFile(string from, string to, bool replace) => CopyOrMove("move", from, to, replace);
+
+    public void DeleteFile(string path)
+    {
+        if (!Files.Remove(path))
+        {
+            throw new FileNotFoundException($"Could not find file '{path}'.");
+        }
+
+        Calls.Add($"delete: {path}");
+    }
+
+    public bool FolderExists(string path) => Folders.Contains(path);
+
+    public void CreateFolder(string path)
+    {
+        Folders.Add(path);
+        Calls.Add($"create: {path}");
+    }
+
+    public IReadOnlyList<string> GetFiles(string folder, string pattern)
+    {
+        Calls.Add($"files: {folder} [{pattern}]");
+
+        return [.. Files.Keys.Where(file => file.StartsWith(folder + "\\", StringComparison.OrdinalIgnoreCase)).Order()];
+    }
+
+    public IReadOnlyList<string> GetFolders(string folder) =>
+        [.. Folders.Where(path => path.StartsWith(folder + "\\", StringComparison.OrdinalIgnoreCase)).Order()];
+
+    /// <summary>What the path dialogs give, in turn; null means the user cancelled.</summary>
+    public Queue<string?> Paths { get; } = new();
+
+    public Task<string?> ChoosePathAsync(ScriptPathDialog dialog, string title, string value)
+    {
+        Calls.Add($"{dialog}: {title} [{value}]");
+
+        return Task.FromResult(Paths.Dequeue());
+    }
+
+    private void CopyOrMove(string what, string from, string to, bool replace)
+    {
+        if (!Files.TryGetValue(from, out string? text))
+        {
+            throw new FileNotFoundException($"Could not find file '{from}'.");
+        }
+
+        if (!replace && Files.ContainsKey(to))
+        {
+            throw new IOException($"The file '{to}' already exists.");
+        }
+
+        if (what == "move")
+        {
+            Files.Remove(from);
+        }
+
+        Files[to] = text;
+        Calls.Add($"{what}: {from} -> {to}");
     }
 
     private static bool Is(FakeWindow window, string processName) =>

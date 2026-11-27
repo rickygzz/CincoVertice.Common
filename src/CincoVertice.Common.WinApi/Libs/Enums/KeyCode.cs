@@ -24,7 +24,7 @@ public enum KeyCode : ushort
     VK_XBUTTON2 = 0x06,
 
     /// <summary>BACKSPACE key</summary>
-    VK_BACK = 0x07,
+    VK_BACK = 0x08,
 
     /// <summary>TAB key</summary>
     VK_TAB = 0x09,
