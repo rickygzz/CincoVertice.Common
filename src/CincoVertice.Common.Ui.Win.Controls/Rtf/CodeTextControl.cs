@@ -141,6 +141,44 @@ public class CodeTextControl : RichTextBox
         ScrollToCaret();
     }
 
+    /// <summary>
+    ///     Colors the background of these parts, in order, a later one over an earlier one, and of nothing else; drawn
+    ///     once when all are colored. Like the text's colors, they're no step of undo and leave the text unchanged.
+    /// </summary>
+    public void SetBackgrounds(IReadOnlyList<CodeBackground> backgrounds)
+    {
+        int selectionStart = SelectionStart;
+        int selectionLength = SelectionLength;
+        var scroll = default(Point);
+
+        _ = SendMessage(Handle, EM_GETSCROLLPOS, 0, ref scroll);
+        _ = SendMessage(Handle, WM_SETREDRAW, 0, 0);
+        _isColoring = true;
+
+        try
+        {
+            Select(0, TextLength);
+            SelectionBackColor = BackColor;
+
+            foreach (CodeBackground background in backgrounds)
+            {
+                int start = Math.Clamp(background.Start, 0, TextLength);
+
+                Select(start, Math.Clamp(background.Length, 0, TextLength - start));
+                SelectionBackColor = background.Color;
+            }
+
+            Select(selectionStart, selectionLength);
+            _ = SendMessage(Handle, EM_SETSCROLLPOS, 0, ref scroll);
+        }
+        finally
+        {
+            _isColoring = false;
+            _ = SendMessage(Handle, WM_SETREDRAW, 1, 0);
+            Invalidate();
+        }
+    }
+
     /// <summary>Colors the text as given, and everything else with ForeColor.</summary>
     public void SetHighlights(IReadOnlyList<CodeSpan> spans)
     {
