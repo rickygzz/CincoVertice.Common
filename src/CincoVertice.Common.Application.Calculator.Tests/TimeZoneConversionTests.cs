@@ -105,7 +105,6 @@ public class TimeZoneConversionTests
     }
 
     [Theory]
-    [InlineData("10:00", "Expected a time zone or 'to' after the time", 5)]
     [InlineData("10:00 Mexico", "Expected 'to' after 'Mexico'", 12)]
     [InlineData("10:00 Mexico 5 to India", "Expected 'to' after 'Mexico'", 13)]
     [InlineData("10:00 to", "Expected a time zone after 'to'", 8)]

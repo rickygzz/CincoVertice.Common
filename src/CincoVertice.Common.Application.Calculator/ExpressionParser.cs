@@ -9,16 +9,22 @@ namespace CincoVertice.Common.Application.Calculator;
 /// <summary>
 ///     Builds a syntax tree from the tokens returned by <see cref="ExpressionTokenizer"/> (recursive descent).
 ///     <para>{Line}       ::= ({Identifier} '=')? {Calculation}   // x = 5 keeps 5 in x</para>
-///     <para>{Calculation} ::= {TimeConversion} | {Expression} ({Unit} 'to' {Unit})?</para>
+///     <para>{Calculation} ::= {TimeConversion}
+///                          | {Expression} ({Unit}? 'to' {Unit} | 'is' 'what' '%' 'of' {Expression})?
+///                          // no unit before 'to' for a length of time: 2 h + 30 min to min</para>
 ///     <para>{Unit}       ::= {Identifier} ('/' {Identifier} | '^' {Number})?</para>
 ///     <para>{TimeConversion} ::= ({Time} ('am' | 'pm')? | {Number} ('am' | 'pm') | 'now') {Zone}? 'to' {Zone}</para>
 ///     <para>{Zone}       ::= {Identifier} ('/' {Identifier} | {Identifier})* (('+' | '-') ({Number} | {Time}))?
 ///                          // the offset only after UTC or GMT; the words stop at 'to'</para>
 ///     <para>{Expression} ::= {Term} (('+' | '-') {Term})*</para>
 ///     <para>{Term}       ::= {Unary} (('*' | '/' | '%') {Unary})*</para>
-///     <para>{Unary}      ::= ('+' | '-') {Unary} | {Power}</para>
+///     <para>{Unary}      ::= ('+' | '-') {Unary} | {Power} ('%' ('of' {Unary})?)?
+///                          // a '%' with no value after it is a percentage: 200 + 16%, 15% of 200;
+///                          // 7 % 3 is a remainder</para>
 ///     <para>{Power}      ::= {Primary} ('^' {Unary})?</para>
-///     <para>{Primary}    ::= {Number} {DurationUnit}?    // 30 d, 2 wk, 3 months, 1 yr; not before 'to'
+///     <para>{Primary}    ::= {Number} {DurationUnit}?    // 30 d, 2 wk, 1 yr, 2 h, 90 min; before 'to', only after
+///                                                       // another length: 2 h + 30 min to min, but 3 h to min
+///                          | ({Time} | {Number}) ('am' | 'pm')?   // a time of day: 17:30, 5 pm
 ///                          | {Date}
 ///                          | {String}
 ///                          | {Identifier} ('(' ({Expression} (',' {Expression})*)? ')')?
@@ -31,6 +37,9 @@ public class ExpressionParser
 
     private IReadOnlyList<Token> _tokens = [];
     private int _index;
+
+    // A length of time was read: one more before 'to' is a length too, which 'to' converts with the others
+    private bool _hasDuration;
 
     private Token Current => _tokens[_index];
 
@@ -50,6 +59,7 @@ public class ExpressionParser
 
         _tokens = tokens;
         _index = 0;
+        _hasDuration = false;
 
         if (Current.Type == TokenType.EndOfExpression)
         {
@@ -72,12 +82,36 @@ public class ExpressionParser
     {
         ExpressionNode node = StartsWithTime() ? ParseTimeConversion() : ParseExpression();
 
-        if (node is not TimeConversionNode && Current.Type == TokenType.Identifier)
+        if (node is TimeConversionNode || Current.Type != TokenType.Identifier)
         {
-            node = ParseConversion(node);
+            return node;
         }
 
-        return node;
+        return IsWord(Current, "is") ? ParseWhatPercent(node) : ParseConversion(node);
+    }
+
+    // 30 is what % of 120
+    private WhatPercentNode ParseWhatPercent(ExpressionNode part)
+    {
+        Token isWord = Current;
+        Advance();
+
+        if (!IsWord(Current, "what") || Next.Type != TokenType.Modulo)
+        {
+            throw new ExpressionException("Write it as 30 is what % of 120", isWord.Position);
+        }
+
+        Advance();
+        Advance();
+
+        if (!IsWord(Current, "of"))
+        {
+            throw new ExpressionException("Expected 'of' after 'what %'", Current.Position);
+        }
+
+        Advance();
+
+        return new WhatPercentNode(part, ParseExpression(), isWord.Position);
     }
 
     /// <summary>A name, '=' and what it keeps; not a name the calculator has, which it would hide.</summary>
@@ -131,28 +165,35 @@ public class ExpressionParser
     }
 
     /// <returns>
-    ///     The months and days in one of the unit, for the units of a length of time a date can be moved by; null for
-    ///     any other.
+    ///     The months, days and seconds in one of the unit, for the units of a length of time; null for any other.
     /// </returns>
-    private static (decimal Months, decimal Days)? DurationUnit(string name) => name.ToLowerInvariant() switch
+    private static (decimal Months, decimal Days, decimal Seconds)? DurationUnit(string name) =>
+        name.ToLowerInvariant() switch
     {
-        "d" or "day" or "days" => (0, 1),
-        "w" or "wk" or "week" or "weeks" => (0, 7),
-        "mo" or "month" or "months" => (1, 0),
-        "y" or "yr" or "year" or "years" => (12, 0),
+        "s" or "sec" or "secs" or "second" or "seconds" => (0, 0, 1),
+        "min" or "mins" or "minute" or "minutes" => (0, 0, 60),
+        "h" or "hr" or "hrs" or "hour" or "hours" => (0, 0, 3600),
+        "d" or "day" or "days" => (0, 1, 0),
+        "w" or "wk" or "week" or "weeks" => (0, 7, 0),
+        "mo" or "month" or "months" => (1, 0, 0),
+        "y" or "yr" or "year" or "years" => (12, 0, 0),
         _ => null,
     };
 
     private ConversionNode ParseConversion(ExpressionNode value)
     {
         Token fromToken = Current;
+        string? from = null;
 
-        if (IsToWord(fromToken))
+        // No unit before 'to': the value is a length of time, which has its own
+        if (!IsToWord(fromToken))
+        {
+            from = ParseUnit();
+        }
+        else if (!_hasDuration)
         {
             throw new ExpressionException("Expected a unit before 'to'", fromToken.Position);
         }
-
-        string from = ParseUnit();
 
         if (!IsToWord(Current))
         {
@@ -194,17 +235,22 @@ public class ExpressionParser
     }
 
     /// <summary>
-    ///     A time conversion starts with a time (10:30, 3 pm) or 'now'. A number without am or pm is a number:
-    ///     3 h to min.
+    ///     A time conversion starts with a time (10:30, 3 pm) or 'now', then a place or 'to'. A number without am or
+    ///     pm is a number: 3 h to min. A time followed by anything else is a time of day to calculate with:
+    ///     17:30 - 9:15, now + 90 min.
     /// </summary>
-    private bool StartsWithTime() => Current.Type switch
+    private bool StartsWithTime()
     {
-        TokenType.Time => true,
-        TokenType.Number => IsHalfOfDay(Next),
-        TokenType.Identifier => Current.Value.Equals(NowWord, StringComparison.OrdinalIgnoreCase)
-            && Next.Type is TokenType.Identifier or TokenType.EndOfExpression,
-        _ => false,
-    };
+        int after = Current.Type switch
+        {
+            TokenType.Time => IsHalfOfDay(Next) ? 2 : 1,
+            TokenType.Number when IsHalfOfDay(Next) => 2,
+            TokenType.Identifier when IsWord(Current, NowWord) => 1,
+            _ => 0,
+        };
+
+        return after > 0 && _tokens[Math.Min(_index + after, _tokens.Count - 1)].Type == TokenType.Identifier;
+    }
 
     private TimeConversionNode ParseTimeConversion()
     {
@@ -368,8 +414,10 @@ public class ExpressionParser
         && (token.Value.Equals("am", StringComparison.OrdinalIgnoreCase)
             || token.Value.Equals("pm", StringComparison.OrdinalIgnoreCase));
 
-    private static bool IsToWord(Token token) =>
-        token.Type == TokenType.Identifier && token.Value.Equals("to", StringComparison.OrdinalIgnoreCase);
+    private static bool IsToWord(Token token) => IsWord(token, "to");
+
+    private static bool IsWord(Token token, string word) =>
+        token.Type == TokenType.Identifier && token.Value.Equals(word, StringComparison.OrdinalIgnoreCase);
 
     private ExpressionNode ParseExpression()
     {
@@ -425,7 +473,38 @@ public class ExpressionParser
             return new UnaryNode(unaryOperator, operand, op.Position);
         }
 
-        return ParsePower();
+        return ParsePercent(ParsePower());
+    }
+
+    /// <summary>
+    ///     A '%' with no value right after it makes a percentage: 16%, 200 + 16%, 15% of 200. With a value after it,
+    ///     it's left for the remainder: 7 % 3.
+    /// </summary>
+    private ExpressionNode ParsePercent(ExpressionNode value)
+    {
+        bool isPercent = Current.Type == TokenType.Modulo
+            && (IsWord(Next, "of")
+                || Next.Type is not (TokenType.Number or TokenType.Identifier or TokenType.LeftParenthesis
+                    or TokenType.Date or TokenType.Time or TokenType.String));
+
+        if (!isPercent)
+        {
+            return value;
+        }
+
+        Token sign = Current;
+        Advance();
+        var percent = new PercentNode(value, sign.Position);
+
+        if (!IsWord(Current, "of"))
+        {
+            return percent;
+        }
+
+        Token of = Current;
+        Advance();
+
+        return new BinaryNode(BinaryOperator.Multiply, percent, ParseUnary(), of.Position);
     }
 
     private ExpressionNode ParsePower()
@@ -452,6 +531,15 @@ public class ExpressionParser
 
         switch (token.Type)
         {
+            case TokenType.Number when IsHalfOfDay(Next):
+            case TokenType.Time:
+                (TimeOnly time, _) = ParseTime();
+
+                // Two times are a length apart: (17:30 - 9:15) to min
+                _hasDuration = true;
+
+                return new TimeNode((decimal)time.ToTimeSpan().TotalSeconds, token.Position);
+
             case TokenType.Number:
                 Advance();
                 // Already validated by the tokenizer
@@ -460,14 +548,15 @@ public class ExpressionParser
                     NumberStyles.AllowDecimalPoint,
                     CultureInfo.InvariantCulture);
 
-                // A length of time, for a date: 30 d; but 1 d to h is a conversion
+                // A length of time: 30 d, 2 h; but 1 d to h is a conversion, unless it adds to another length
                 if (Current.Type == TokenType.Identifier
-                    && !IsToWord(Next)
-                    && DurationUnit(Current.Value) is (decimal months, decimal days))
+                    && (!IsToWord(Next) || _hasDuration)
+                    && DurationUnit(Current.Value) is (decimal months, decimal days, decimal seconds))
                 {
                     Advance();
+                    _hasDuration = true;
 
-                    return new DurationNode(number * months, number * days, token.Position);
+                    return new DurationNode(number * months, number * days, token.Position, number * seconds);
                 }
 
                 return new NumberNode(number, token.Position);

@@ -77,7 +77,11 @@ public class ExpressionEvaluator
     {
         NumberNode number => CalculatorValue.FromNumber(number.Value),
         DateNode date => CalculatorValue.FromDate(date.Date),
-        DurationNode duration => CalculatorValue.FromDuration(duration.Months, duration.Days),
+        DurationNode duration => CalculatorValue.FromDuration(duration.Months, duration.Days, duration.Seconds),
+        TimeNode time => CalculatorValue.FromTime(time.Seconds),
+        PercentNode percent => CalculatorValue.FromNumber(
+            NumberOf(Evaluate(percent.Operand, names, today), percent.Operand.Position) / 100),
+        WhatPercentNode what => EvaluateWhatPercent(what, names, today),
         IdentifierNode identifier => EvaluateIdentifier(identifier, names, today),
         UnaryNode unary => EvaluateUnary(unary, names, today),
         BinaryNode binary => EvaluateBinary(binary, names, today),
@@ -96,10 +100,23 @@ public class ExpressionEvaluator
         CalculatorValueKind.Number => value.Number,
         CalculatorValueKind.Date => throw new ExpressionException("Expected a number, not a date", position),
         CalculatorValueKind.Text => throw new ExpressionException("Expected a number, not a text", position),
+        CalculatorValueKind.Time => throw new ExpressionException("Expected a number, not a time", position),
         _ => throw new ExpressionException("Expected a number, not a length of time", position),
     };
 
-    private static CalculatorValue EvaluateIdentifier(
+    // 30 is what % of 120: 25, which the calculator shows as 25%
+    private CalculatorValue EvaluateWhatPercent(
+        WhatPercentNode node,
+        IReadOnlyDictionary<string, CalculatorValue> names,
+        DateOnly today)
+    {
+        decimal part = NumberOf(Evaluate(node.Part, names, today), node.Part.Position);
+        decimal whole = NumberOf(Evaluate(node.Whole, names, today), node.Whole.Position);
+
+        return CalculatorValue.FromNumber(Calculate(node.Position, () => part / whole * 100));
+    }
+
+    private CalculatorValue EvaluateIdentifier(
         IdentifierNode node,
         IReadOnlyDictionary<string, CalculatorValue> names,
         DateOnly today)
@@ -112,6 +129,14 @@ public class ExpressionEvaluator
         if (node.Name.Equals(ExpressionCalculator.TodayName, StringComparison.OrdinalIgnoreCase))
         {
             return CalculatorValue.FromDate(today);
+        }
+
+        // The time now, to the minute: now + 90 min
+        if (node.Name.Equals(ExpressionCalculator.NowName, StringComparison.OrdinalIgnoreCase))
+        {
+            TimeSpan now = _clock.GetLocalNow().TimeOfDay;
+
+            return CalculatorValue.FromTime((now.Hours * 3600) + (now.Minutes * 60));
         }
 
         if (names.FirstOrDefault(name => name.Key.Equals(node.Name, StringComparison.OrdinalIgnoreCase))
@@ -143,8 +168,10 @@ public class ExpressionEvaluator
         return operand.Kind switch
         {
             CalculatorValueKind.Number => CalculatorValue.FromNumber(-operand.Number),
-            CalculatorValueKind.Duration => CalculatorValue.FromDuration(-operand.Months, -operand.Days),
+            CalculatorValueKind.Duration =>
+                CalculatorValue.FromDuration(-operand.Months, -operand.Days, -operand.Seconds),
             CalculatorValueKind.Text => throw new ExpressionException("A text can't be negative", node.Position),
+            CalculatorValueKind.Time => throw new ExpressionException("A time can't be negative", node.Position),
             _ => throw new ExpressionException("A date can't be negative", node.Position),
         };
     }
@@ -155,6 +182,18 @@ public class ExpressionEvaluator
         DateOnly today)
     {
         CalculatorValue left = Evaluate(node.Left, names, today);
+
+        // A percentage added to or taken from a number is a part of that number: 200 + 16% is 232
+        if (node.Operator is BinaryOperator.Add or BinaryOperator.Subtract
+            && node.Right is PercentNode percent
+            && left.Kind == CalculatorValueKind.Number)
+        {
+            decimal rate = NumberOf(Evaluate(percent.Operand, names, today), percent.Operand.Position) / 100;
+            decimal sign = node.Operator == BinaryOperator.Add ? 1 : -1;
+
+            return CalculatorValue.FromNumber(Calculate(node.Position, () => left.Number * (1 + (sign * rate))));
+        }
+
         CalculatorValue right = Evaluate(node.Right, names, today);
 
         if (left.Kind == CalculatorValueKind.Number && right.Kind == CalculatorValueKind.Number)
@@ -176,16 +215,34 @@ public class ExpressionEvaluator
     }
 
     /// <summary>
-    ///     Dates and lengths of time: a date and a length of time, or a number of days, make a date; two dates a length
-    ///     of time; two lengths of time another; and a length of time can be multiplied or divided by a number.
+    ///     Dates, times and lengths of time: a date and a length of time, or a number of days, make a date; two dates a
+    ///     length of time; a time and a length of time a time; two times a length (17:30 - 9:15, and 1:30 + 2:45 as
+    ///     two lengths); two lengths of time another; and a length of time, or a time taken as one, can be multiplied
+    ///     or divided by a number.
     /// </summary>
     private static CalculatorValue EvaluateTime(BinaryNode node, CalculatorValue left, CalculatorValue right)
     {
         CalculatorValueKind leftKind = left.Kind;
         CalculatorValueKind rightKind = right.Kind;
+        const CalculatorValueKind Time = CalculatorValueKind.Time;
+        const CalculatorValueKind Duration = CalculatorValueKind.Duration;
+        const CalculatorValueKind Number = CalculatorValueKind.Number;
+        int sign = node.Operator == BinaryOperator.Subtract ? -1 : 1;
 
         return (node.Operator, leftKind, rightKind) switch
         {
+            (BinaryOperator.Add or BinaryOperator.Subtract, Time, Duration) =>
+                CalculatorValue.FromTime(left.Seconds + (sign * SecondsOf(right, node.Position))),
+            (BinaryOperator.Add, Duration, Time) =>
+                CalculatorValue.FromTime(right.Seconds + SecondsOf(left, node.Position)),
+            (BinaryOperator.Add or BinaryOperator.Subtract, Time, Time) =>
+                CalculatorValue.FromDuration(0, 0, left.Seconds + (sign * right.Seconds)),
+            (BinaryOperator.Multiply, Time, Number) =>
+                CalculatorValue.FromDuration(0, 0, Calculate(node.Position, () => left.Seconds * right.Number)),
+            (BinaryOperator.Multiply, Number, Time) =>
+                CalculatorValue.FromDuration(0, 0, Calculate(node.Position, () => right.Seconds * left.Number)),
+            (BinaryOperator.Divide, Time, Number) =>
+                CalculatorValue.FromDuration(0, 0, Calculate(node.Position, () => left.Seconds / right.Number)),
             (BinaryOperator.Add or BinaryOperator.Subtract, CalculatorValueKind.Date, CalculatorValueKind.Number
                 or CalculatorValueKind.Duration) =>
                 Moved(left.Date, right, node.Operator == BinaryOperator.Subtract ? -1 : 1, node.Position),
@@ -209,13 +266,18 @@ public class ExpressionEvaluator
         };
     }
 
+    // A length of time in seconds, to move a time by: its days as 24 hours; a month has no fixed length
+    private static decimal SecondsOf(CalculatorValue duration, int position) => duration.Months == 0
+        ? Calculate(position, () => (duration.Days * 86400) + duration.Seconds)
+        : throw new ExpressionException("A time moves by days, hours, minutes and seconds, not months", position);
+
     /// <summary>The date moved by a length of time, or a number of days: its months first, then its days.</summary>
     private static CalculatorValue Moved(DateOnly date, CalculatorValue by, int sign, int position)
     {
         decimal months = by.Kind == CalculatorValueKind.Duration ? by.Months : 0;
         decimal days = by.Kind == CalculatorValueKind.Duration ? by.Days : by.Number;
 
-        if (months != decimal.Truncate(months) || days != decimal.Truncate(days))
+        if (months != decimal.Truncate(months) || days != decimal.Truncate(days) || by.Seconds != 0)
         {
             throw new ExpressionException("A date moves by whole days and whole months", position);
         }
@@ -231,12 +293,16 @@ public class ExpressionEvaluator
     }
 
     private static CalculatorValue Combined(CalculatorValue left, CalculatorValue right, int sign) =>
-        CalculatorValue.FromDuration(left.Months + (sign * right.Months), left.Days + (sign * right.Days));
+        CalculatorValue.FromDuration(
+            left.Months + (sign * right.Months),
+            left.Days + (sign * right.Days),
+            left.Seconds + (sign * right.Seconds));
 
     private static CalculatorValue Scaled(CalculatorValue duration, decimal by, int position) =>
         CalculatorValue.FromDuration(
             Calculate(position, () => duration.Months * by),
-            Calculate(position, () => duration.Days * by));
+            Calculate(position, () => duration.Days * by),
+            Calculate(position, () => duration.Seconds * by));
 
     private static string Verb(BinaryOperator op) => op switch
     {
@@ -253,6 +319,7 @@ public class ExpressionEvaluator
         CalculatorValueKind.Date => "a date",
         CalculatorValueKind.Duration => "a length of time",
         CalculatorValueKind.Text => "a text",
+        CalculatorValueKind.Time => "a time",
         _ => "a number",
     };
 
@@ -261,8 +328,14 @@ public class ExpressionEvaluator
         IReadOnlyDictionary<string, CalculatorValue> names,
         DateOnly today)
     {
-        UnitDefinition from = UnitTable.Find(node.From, node.FromPosition);
         UnitDefinition to = UnitTable.Find(node.To, node.ToPosition);
+
+        if (node.From is null)
+        {
+            return EvaluateDurationConversion(node, to, Evaluate(node.Value, names, today));
+        }
+
+        UnitDefinition from = UnitTable.Find(node.From, node.FromPosition);
 
         if (from.Group != to.Group)
         {
@@ -274,6 +347,34 @@ public class ExpressionEvaluator
         return CalculatorValue.FromNumber(Calculate(
             node.Position,
             () => DecimalMath.RoundToSignificantDigits(to.FromBase(from.ToBase(value)), ConversionSignificantDigits)));
+    }
+
+    // A length of time to a unit of time: 2 h + 30 min to min is 150 min. Without a unit before 'to', there's no other
+    private static CalculatorValue EvaluateDurationConversion(
+        ConversionNode node,
+        UnitDefinition to,
+        CalculatorValue value)
+    {
+        if (value.Kind != CalculatorValueKind.Duration)
+        {
+            throw new ExpressionException("Expected a unit before 'to'", node.Position);
+        }
+
+        if (to.Group != UnitGroup.Time)
+        {
+            throw new ExpressionException($"Can't convert a length of time to {to.Symbol}", node.ToPosition);
+        }
+
+        if (value.Months != 0)
+        {
+            throw new ExpressionException("A month has no fixed length: convert days, hours or minutes", node.Position);
+        }
+
+        return CalculatorValue.FromNumber(Calculate(
+            node.Position,
+            () => DecimalMath.RoundToSignificantDigits(
+                to.FromBase((value.Days * 86400) + value.Seconds),
+                ConversionSignificantDigits)));
     }
 
     private CalculatorValue EvaluateFunctionCall(
@@ -335,6 +436,13 @@ public class ExpressionEvaluator
 
             case BuiltIns.Unix when node.Arguments.Count == 0:
                 return CalculatorValue.FromNumber(UnixTime.SecondsOf(_clock.GetUtcNow()));
+
+            case BuiltIns.Workdays:
+                ExpectArguments(node, 2, 2);
+
+                return CalculatorValue.FromNumber(BuiltIns.WorkdaysBetween(
+                    DateOf(Evaluate(node.Arguments[0], names, today), node.Arguments[0].Position),
+                    DateOf(Evaluate(node.Arguments[1], names, today), node.Arguments[1].Position)));
         }
 
         ExpectArguments(node, 1, 1);
@@ -400,6 +508,10 @@ public class ExpressionEvaluator
         IReadOnlyDictionary<string, CalculatorValue> names,
         DateOnly today) =>
         node is StringNode text ? CalculatorValue.FromText(text.Value) : Evaluate(node, names, today);
+
+    private static DateOnly DateOf(CalculatorValue value, int position) => value.Kind == CalculatorValueKind.Date
+        ? value.Date
+        : throw new ExpressionException("Expected a date, as 2026-12-25 or today", position);
 
     private static string TextOf(CalculatorValue value, int position) => value.Kind == CalculatorValueKind.Text
         ? value.Text

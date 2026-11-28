@@ -20,6 +20,9 @@ public class ExpressionCalculator
     /// <summary>The name of today's date: today + 30 d.</summary>
     public const string TodayName = "today";
 
+    /// <summary>The name of the time now: now + 90 min, now to India.</summary>
+    public const string NowName = "now";
+
     private static readonly IReadOnlyDictionary<string, CalculatorValue> _noNames =
         new Dictionary<string, CalculatorValue>();
 
@@ -100,6 +103,10 @@ public class ExpressionCalculator
         if ((assignment?.Value ?? tree) is ConversionNode conversion)
         {
             text = $"{text} {UnitTable.Find(conversion.To, conversion.ToPosition).Symbol}";
+        }
+        else if ((assignment?.Value ?? tree) is WhatPercentNode)
+        {
+            text += "%";
         }
 
         return new CalculationResult(text, value, assignment?.Name);

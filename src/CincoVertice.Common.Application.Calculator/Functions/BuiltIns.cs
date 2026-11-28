@@ -41,14 +41,43 @@ public static class BuiltIns
     /// </summary>
     public const string Base64ToPdf = "base64topdf";
 
+    /// <summary>workdays(2026-12-01, 2026-12-25): the Mondays to Fridays from one date to the other.</summary>
+    public const string Workdays = "workdays";
+
     /// <summary>
     ///     Names of the functions <see cref="ExpressionEvaluator"/> calls itself: those that give a text, or take one
-    ///     and give a number, or need the clock.
+    ///     and give a number, or need the clock, or take dates.
     /// </summary>
     public static readonly IReadOnlySet<string> TextFunctions = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
-        IpConfig, Guid, Md5, Sha1, Sha256, Base64, Base64Decode, Hex, Bin, Unix, Cron, Base64ToPdf,
+        IpConfig, Guid, Md5, Sha1, Sha256, Base64, Base64Decode, Hex, Bin, Unix, Cron, Base64ToPdf, Workdays,
     };
+
+    /// <summary>
+    ///     The Mondays to Fridays from one date to the other, both counted, as Excel's NETWORKDAYS: negative when the
+    ///     second is before the first.
+    /// </summary>
+    public static decimal WorkdaysBetween(DateOnly from, DateOnly to)
+    {
+        if (to < from)
+        {
+            return -WorkdaysBetween(to, from);
+        }
+
+        int days = to.DayNumber - from.DayNumber + 1;
+        int count = days / 7 * 5;
+
+        // The days past the whole weeks, from the first one's weekday
+        for (int i = 0; i < days % 7; i++)
+        {
+            if (from.AddDays(i).DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday))
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
 
     public static readonly IReadOnlyDictionary<string, FunctionDefinition> Functions =
         new FunctionDefinition[]
