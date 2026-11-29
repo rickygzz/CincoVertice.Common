@@ -983,4 +983,37 @@ public partial class User32
     /// <summary>Translates a virtual key code, e.g. with MAPVK_VK_TO_CHAR to the character it types.</summary>
     [LibraryImport("user32.dll", EntryPoint = "MapVirtualKeyW")]
     public static partial uint MapVirtualKey(uint uCode, uint uMapType);
+
+    /// <summary>A scan code to the virtual key it is in a layout, telling left from right (Ctrl, Shift, Alt).</summary>
+    public const uint MAPVK_VSC_TO_VK_EX = 3;
+
+    /// <summary>A virtual key to its scan code in a layout; an extended key's has 0xE0 or 0xE1 above it.</summary>
+    public const uint MAPVK_VK_TO_VSC_EX = 4;
+
+    /// <summary>For ToUnicodeEx: leaves the keyboard's state alone, so a dead key asked for isn't typed.</summary>
+    public const uint TOUNICODE_KEEP_STATE = 4;
+
+    /// <summary>Translates a key code in a given layout, as <see cref="MapVirtualKey"/> does in the thread's.</summary>
+    /// <param name="dwhkl">The layout, as GetKeyboardLayout or InputLanguage.Handle give it.</param>
+    /// <returns>0 when there's nothing to translate it to.</returns>
+    [LibraryImport("user32.dll", EntryPoint = "MapVirtualKeyExW")]
+    public static partial uint MapVirtualKeyEx(uint uCode, uint uMapType, nint dwhkl);
+
+    /// <summary>What a key types in a layout, with the keys held that the state array says (0x80: down).</summary>
+    /// <param name="lpKeyState">256 bytes, one per virtual key.</param>
+    /// <param name="pwszBuff">Gets the characters.</param>
+    /// <param name="wFlags"><see cref="TOUNICODE_KEEP_STATE"/>, so asking doesn't type.</param>
+    /// <returns>
+    ///     How many characters it wrote; -1 for a dead key (the accent it puts on the next letter is written); 0 for
+    ///     none.
+    /// </returns>
+    [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
+    public static partial int ToUnicodeEx(
+        uint wVirtKey,
+        uint wScanCode,
+        [In] byte[] lpKeyState,
+        [Out] char[] pwszBuff,
+        int cchBuff,
+        uint wFlags,
+        nint dwhkl);
 }
