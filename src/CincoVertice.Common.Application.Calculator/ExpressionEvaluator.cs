@@ -183,13 +183,13 @@ public class ExpressionEvaluator
     {
         CalculatorValue left = Evaluate(node.Left, names, today);
 
-        // A percentage added to or taken from a number is a part of that number: 200 + 16% is 232
+        // A percentage added to or taken from a number is a part of that number: 200 + 16% is 232, 200 + -10% 180
         if (node.Operator is BinaryOperator.Add or BinaryOperator.Subtract
-            && node.Right is PercentNode percent
+            && SignedPercent(node.Right) is (PercentNode percent, int percentSign)
             && left.Kind == CalculatorValueKind.Number)
         {
             decimal rate = NumberOf(Evaluate(percent.Operand, names, today), percent.Operand.Position) / 100;
-            decimal sign = node.Operator == BinaryOperator.Add ? 1 : -1;
+            decimal sign = (node.Operator == BinaryOperator.Add ? 1 : -1) * percentSign;
 
             return CalculatorValue.FromNumber(Calculate(node.Position, () => left.Number * (1 + (sign * rate))));
         }
@@ -265,6 +265,15 @@ public class ExpressionEvaluator
                 node.Position),
         };
     }
+
+    // A percentage, maybe with signs before it (-10%, - -10%), and whether they make it negative
+    private static (PercentNode Percent, int Sign)? SignedPercent(ExpressionNode node) => node switch
+    {
+        PercentNode percent => (percent, 1),
+        UnaryNode unary when SignedPercent(unary.Operand) is (PercentNode percent, int sign) =>
+            (percent, unary.Operator == UnaryOperator.Negate ? -sign : sign),
+        _ => null,
+    };
 
     // A length of time in seconds, to move a time by: its days as 24 hours; a month has no fixed length
     private static decimal SecondsOf(CalculatorValue duration, int position) => duration.Months == 0

@@ -70,6 +70,9 @@ public class PastedNumbersPercentsAndTimesTests
     [InlineData("10 % (4)", "2")]
     [InlineData("30 is what % of 120", "25%")]
     [InlineData("1 is what % of 3", "33.33333333333333333333333333%")]
+    [InlineData("200 + -10%", "180")]
+    [InlineData("200 - -10%", "220")]
+    [InlineData("200 - +10%", "180")]
     public void Percentages_AndTheRemainderStill(string expression, string expected) =>
         Assert.Equal(expected, Text(expression));
 
@@ -112,6 +115,12 @@ public class PastedNumbersPercentsAndTimesTests
     [InlineData("2 * 1:30", "3 h (3:00)")]
     [InlineData("(17:30 - 9:15) / 2", "4 h 7 min 30 s (4:07:30)")]
     [InlineData("1 d + 2 h", "1 day, 2 h")]
+    [InlineData("2 d - 3 h", "1 day, 21 h")]
+    [InlineData("1 d + 30 h", "2 days, 6 h")]
+    [InlineData("1 d - 30 h", "-6 h (-6:00)")]
+    [InlineData("-1 d - 2 h", "-1 day, -2 h")]
+    [InlineData("36 h", "36 h (36:00)")]
+    [InlineData("1 mo + 1 d - 1 h", "1 month, 23 h")]
     [InlineData("1.5 s", "1.5 s")]
     public void Times_AndLengthsOfADay_AddUp(string expression, string expected) =>
         Assert.Equal(expected, Text(expression));

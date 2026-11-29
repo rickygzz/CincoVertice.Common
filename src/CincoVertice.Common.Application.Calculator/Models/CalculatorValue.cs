@@ -86,24 +86,25 @@ public sealed record CalculatorValue
     private string DurationText(bool groupThousands)
     {
         List<string> parts = [];
+        (decimal days, decimal total) = WholeDays();
 
         if (Months != 0)
         {
             parts.Add(Counted(Months, "month", groupThousands));
         }
 
-        if (Days != 0 || (parts.Count == 0 && Seconds == 0))
+        if (days != 0 || (parts.Count == 0 && total == 0))
         {
-            parts.Add(Counted(Days, "day", groupThousands));
+            parts.Add(Counted(days, "day", groupThousands));
         }
 
-        if (Seconds == 0)
+        if (total == 0)
         {
             return string.Join(", ", parts);
         }
 
-        string sign = Seconds < 0 ? "-" : string.Empty;
-        (decimal hours, decimal minutes, decimal seconds) = Split(Math.Abs(Seconds));
+        string sign = total < 0 ? "-" : string.Empty;
+        (decimal hours, decimal minutes, decimal seconds) = Split(Math.Abs(total));
         List<string> time = [];
 
         if (hours != 0)
@@ -129,6 +130,25 @@ public sealed record CalculatorValue
         return isClockLike
             ? $"{parts[0]} ({sign}{Clock(hours, minutes, seconds)})"
             : string.Join(", ", parts);
+    }
+
+    /// <summary>
+    ///     The days and seconds to write: whole days and seconds of opposite signs, or seconds of a day or more,
+    ///     carried into each other, so 2 d - 3 h is 1 day, 21 h and 1 d + 30 h is 2 days, 6 h. Lengths of a day or more
+    ///     made of hours alone stay hours: 36 h.
+    /// </summary>
+    private (decimal Days, decimal Seconds) WholeDays()
+    {
+        // Days too many to have their seconds counted in a decimal are written as they are
+        if (Days == 0 || Seconds == 0 || Days != decimal.Truncate(Days) || Math.Abs(Days) > 1e20m)
+        {
+            return (Days, Seconds);
+        }
+
+        decimal all = (Days * SecondsPerDay) + Seconds;
+        decimal days = decimal.Truncate(all / SecondsPerDay);
+
+        return (days, all - (days * SecondsPerDay));
     }
 
     // 17:30, or 1:30, next day: the time on its day, and the day it moved to
