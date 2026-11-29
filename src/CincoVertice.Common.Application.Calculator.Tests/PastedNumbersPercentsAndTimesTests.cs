@@ -36,6 +36,8 @@ public class PastedNumbersPercentsAndTimesTests
     [InlineData("max(1234,567)", "1234")]
     [InlineData("round(3.14159,2)", "3.14")]
     [InlineData("max(1.5,000)", "1.5")]
+    [InlineData("min(0,100)", "0")]
+    [InlineData("min(05,100)", "5")]
     public void Commas_GroupThousands_OnlyWithGroupsOfThree(string expression, string expected) =>
         Assert.Equal(expected, Text(expression));
 

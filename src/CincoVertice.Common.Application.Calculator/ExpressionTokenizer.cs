@@ -117,7 +117,7 @@ public partial class ExpressionTokenizer
 
         while (char.IsAsciiDigit(_currentChar)
             || _currentChar == '.'
-            || IsThousands(numberBuilder.Length, hasGroups, hasDecimalPoint))
+            || IsThousands(numberBuilder, hasGroups, hasDecimalPoint))
         {
             if (_currentChar == ',')
             {
@@ -200,15 +200,15 @@ public partial class ExpressionTokenizer
 
     /// <summary>
     ///     Whether a ',' here groups thousands: 3 digits after it, and no more, in the whole part of a number whose
-    ///     digits before its first ',' are 1 to 3. So 1,000 and 3,332,000.00 are numbers, and max(1,2) and
-    ///     max(1, 234) have two values; but max(1,234) is one, 1234.
+    ///     digits before its first ',' are 1 to 3, not starting with 0. So 1,000 and 3,332,000.00 are numbers, and
+    ///     max(1,2), max(1, 234) and min(0,100) have two values; but max(1,234) is one, 1234.
     /// </summary>
     /// <param name="digitsSoFar">The digits read; the commas aren't among them.</param>
     /// <param name="hasGroups">Whether a ',' grouped thousands already, after 1 to 3 digits.</param>
-    private bool IsThousands(int digitsSoFar, bool hasGroups, bool hasDecimalPoint) =>
+    private bool IsThousands(StringBuilder digitsSoFar, bool hasGroups, bool hasDecimalPoint) =>
         _currentChar == ','
         && !hasDecimalPoint
-        && (hasGroups || digitsSoFar is >= 1 and <= 3)
+        && (hasGroups || (digitsSoFar.Length is >= 1 and <= 3 && digitsSoFar[0] != '0'))
         && GroupRegex().IsMatch(_expression, _position);
 
     /// <summary>A whole number in hexadecimal or binary: 0xFF, 0b101.</summary>
