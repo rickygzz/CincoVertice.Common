@@ -33,13 +33,23 @@ public class CodeTextControl : RichTextBox
     private const int SquiggleHeight = 2;
     private const int BlankMarkWidth = 8;
 
+    private static readonly Color LightGutterBack = Color.FromArgb(240, 240, 240);
+    private static readonly Color LightGutterFore = Color.FromArgb(110, 110, 110);
+    private static readonly Color DarkBack = Color.FromArgb(30, 30, 30);
+    private static readonly Color DarkFore = Color.FromArgb(212, 212, 212);
+    private static readonly Color DarkGutterBack = Color.FromArgb(37, 37, 38);
+    private static readonly Color DarkGutterFore = Color.FromArgb(133, 133, 133);
+    private static readonly Color DarkSquiggle = Color.FromArgb(244, 71, 71);
+
     private readonly ToolTip _toolTip = new();
     private readonly CodeUndoHistory _history = new();
     private readonly CodeGutter _gutter;
 
     private IReadOnlyList<CodeMark> _marks = [];
     private IReadOnlyList<CodeSpan> _colored = [];
+    private IReadOnlyList<CodeBackground> _backgrounds = [];
     private int _coloredLength;
+    private bool _isDark;
     private int _gutterWidth;
     private int _gutterDigits;
     private bool _hadSelection;
@@ -83,13 +93,41 @@ public class CodeTextControl : RichTextBox
     public int ZoomPercent => (int)Math.Round(_zoom * 100);
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Visible)]
-    public Color GutterBackColor { get; set; } = Color.FromArgb(240, 240, 240);
+    public Color GutterBackColor { get; set; } = LightGutterBack;
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Visible)]
-    public Color GutterForeColor { get; set; } = Color.FromArgb(110, 110, 110);
+    public Color GutterForeColor { get; set; } = LightGutterFore;
 
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Visible)]
     public Color SquiggleColor { get; set; } = Color.Red;
+
+    /// <summary>
+    ///     Light text on a dark background, with the colors of the code to match; false for dark on white. Changing it
+    ///     sets the background, the text's color, the gutter's and the squiggles', and colors the code again.
+    /// </summary>
+    [Browsable(false)]
+    [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
+    public bool IsDark
+    {
+        get => _isDark;
+        set
+        {
+            if (value == _isDark)
+            {
+                return;
+            }
+
+            _isDark = value;
+            BackColor = value ? DarkBack : SystemColors.Window;
+            ForeColor = value ? DarkFore : SystemColors.WindowText;
+            GutterBackColor = value ? DarkGutterBack : LightGutterBack;
+            GutterForeColor = value ? DarkGutterFore : LightGutterFore;
+            SquiggleColor = value ? DarkSquiggle : Color.Red;
+            ColorAgain();
+            _gutter.Invalidate();
+            Invalidate();
+        }
+    }
 
     [Browsable(false)]
     [DesignerSerializationVisibility(DesignerSerializationVisibility.Hidden)]
@@ -136,6 +174,7 @@ public class CodeTextControl : RichTextBox
         _history.Reset(Text);
         _marks = [];
         _colored = [];
+        _backgrounds = [];
         _coloredLength = TextLength;
         Select(0, 0);
         ScrollToCaret();
@@ -147,6 +186,8 @@ public class CodeTextControl : RichTextBox
     /// </summary>
     public void SetBackgrounds(IReadOnlyList<CodeBackground> backgrounds)
     {
+        _backgrounds = backgrounds;
+
         int selectionStart = SelectionStart;
         int selectionLength = SelectionLength;
         var scroll = default(Point);
@@ -398,6 +439,27 @@ public class CodeTextControl : RichTextBox
         _zoomedFont?.Dispose();
         _zoomedFont = null;
         UpdateGutterWidth(force: true);
+
+        // RichTextBox sets the new font over all its text, with ForeColor and no background: as when WinForms
+        // rescales it on a monitor with other scaling
+        ColorAgain();
+    }
+
+    /// <summary>All the colors and backgrounds given last, on all the text, not only where they changed.</summary>
+    private void ColorAgain()
+    {
+        if (!IsHandleCreated)
+        {
+            return;
+        }
+
+        IReadOnlyList<CodeSpan> spans = _colored;
+
+        _colored = [];
+        SetHighlights(spans);
+
+        // Which also sets the background where there's none, from the BackColor before
+        SetBackgrounds(_backgrounds);
     }
 
     protected override void OnTextChanged(EventArgs e)
@@ -579,7 +641,21 @@ public class CodeTextControl : RichTextBox
         _gutter.Invalidate();
     }
 
-    private static Color ColorOf(CodeSpanKind kind) => kind switch
+    private Color ColorOf(CodeSpanKind kind) => _isDark ? DarkColorOf(kind) : LightColorOf(kind);
+
+    // As Visual Studio Code's dark theme colors them
+    private static Color DarkColorOf(CodeSpanKind kind) => kind switch
+    {
+        CodeSpanKind.Comment => Color.FromArgb(106, 153, 85),
+        CodeSpanKind.Keyword => Color.FromArgb(86, 156, 214),
+        CodeSpanKind.Text => Color.FromArgb(206, 145, 120),
+        CodeSpanKind.Number => Color.FromArgb(181, 206, 168),
+        CodeSpanKind.Function => Color.FromArgb(220, 220, 170),
+        CodeSpanKind.Key => Color.FromArgb(156, 220, 254),
+        _ => DarkFore,
+    };
+
+    private static Color LightColorOf(CodeSpanKind kind) => kind switch
     {
         CodeSpanKind.Comment => Color.FromArgb(0, 128, 0),
         CodeSpanKind.Keyword => Color.FromArgb(0, 0, 255),
