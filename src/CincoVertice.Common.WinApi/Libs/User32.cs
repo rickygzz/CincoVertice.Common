@@ -380,6 +380,13 @@ public partial class User32
     public static partial short VkKeyScan(ushort ch);
 
     /// <summary>
+    ///     Whether a key was down when the thread's current message was sent: its high bit (0x8000) when it was. For a
+    ///     key WinForms doesn't tell, as the Windows keys.
+    /// </summary>
+    [LibraryImport("user32.dll")]
+    public static partial short GetKeyState(int nVirtKey);
+
+    /// <summary>
     /// Retrieves the position of the mouse cursor, in screen coordinates.
     /// <para>BOOL GetCursorPos(LPPOINT lpPoint)</para>
     /// </summary>
