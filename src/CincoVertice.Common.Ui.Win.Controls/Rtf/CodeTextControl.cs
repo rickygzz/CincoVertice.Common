@@ -69,6 +69,10 @@ public class CodeTextControl : RichTextBox
 
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsWindowVisible(nint hWnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetUpdateRect(nint hWnd, out UpdateRect rect, [MarshalAs(UnmanagedType.Bool)] bool erase);
 
     public CodeTextControl()
@@ -193,7 +197,7 @@ public class CodeTextControl : RichTextBox
         var scroll = default(Point);
 
         _ = SendMessage(Handle, EM_GETSCROLLPOS, 0, ref scroll);
-        _ = SendMessage(Handle, WM_SETREDRAW, 0, 0);
+        bool isDrawn = StopDrawing();
         _isColoring = true;
 
         try
@@ -215,8 +219,33 @@ public class CodeTextControl : RichTextBox
         finally
         {
             _isColoring = false;
-            _ = SendMessage(Handle, WM_SETREDRAW, 1, 0);
+            DrawAgain(isDrawn);
             Invalidate();
+        }
+    }
+
+    /// <summary>
+    ///     Stops the text box drawing, while it's colored, when it's shown; whether it was. Not when it isn't: drawing
+    ///     on again makes its window visible, and WinForms, not told, then never showed it, nor the gutter that follows
+    ///     it (as when the font changed before the window first showed, on a monitor with other scaling).
+    /// </summary>
+    private bool StopDrawing()
+    {
+        bool isDrawn = IsWindowVisible(Handle);
+
+        if (isDrawn)
+        {
+            _ = SendMessage(Handle, WM_SETREDRAW, 0, 0);
+        }
+
+        return isDrawn;
+    }
+
+    private void DrawAgain(bool isDrawn)
+    {
+        if (isDrawn)
+        {
+            _ = SendMessage(Handle, WM_SETREDRAW, 1, 0);
         }
     }
 
@@ -228,7 +257,7 @@ public class CodeTextControl : RichTextBox
         var scroll = default(Point);
 
         _ = SendMessage(Handle, EM_GETSCROLLPOS, 0, ref scroll);
-        _ = SendMessage(Handle, WM_SETREDRAW, 0, 0);
+        bool isDrawn = StopDrawing();
         _isColoring = true;
 
         try
@@ -243,7 +272,7 @@ public class CodeTextControl : RichTextBox
         finally
         {
             _isColoring = false;
-            _ = SendMessage(Handle, WM_SETREDRAW, 1, 0);
+            DrawAgain(isDrawn);
             Invalidate();
         }
     }
