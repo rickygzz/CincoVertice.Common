@@ -13,6 +13,9 @@ public static class DarkMode
 {
     private const string PersonalizeKey = @"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
 
+    // A list view's column header window
+    private const uint LVM_GETHEADER = 0x101F;
+
     /// <summary>Whether the user chose dark for apps; false when Windows doesn't say, as before Windows 10.</summary>
     public static bool IsOn()
     {
@@ -60,5 +63,22 @@ public static class DarkMode
     public static void UseDarkScrollBars(nint control, bool isDark)
     {
         UxTheme.SetWindowTheme(control, isDark ? "DarkMode_Explorer" : "Explorer", null);
+    }
+
+    /// <summary>
+    ///     Draws a list view's scroll bars and its column header dark or light, all of the header: past its last
+    ///     column too, which an owner-drawn header leaves to Windows.
+    /// </summary>
+    public static void UseDarkListView(nint listView, bool isDark)
+    {
+        // The file dialogs' theme: dark, Explorer's and ItemsView's draw the columns' lines under the last row
+        UxTheme.SetWindowTheme(listView, isDark ? "DarkMode_CFD" : "ItemsView", null);
+
+        nint header = User32.SendMessage(listView, LVM_GETHEADER, 0, 0);
+
+        if (header != 0)
+        {
+            UxTheme.SetWindowTheme(header, isDark ? "DarkMode_ItemsView" : "ItemsView", null);
+        }
     }
 }
