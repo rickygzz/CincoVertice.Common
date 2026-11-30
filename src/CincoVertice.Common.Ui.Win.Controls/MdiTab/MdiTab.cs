@@ -1,4 +1,5 @@
 ﻿using System.ComponentModel;
+using CincoVertice.Common.WinApi.Libs;
 
 namespace CincoVertice.Common.Ui.Win.Controls.MdiTab;
 
@@ -10,7 +11,7 @@ public class MdiTab : TabControl
     /// wParam   The redraw state.If this parameter is TRUE, the content can be redrawn after a change.
     ///          If this parameter is FALSE, the content cannot be redrawn after a change.
     /// </summary>
-    private const int WMSETREDRAW = 11;
+    private const uint WMSETREDRAW = 11;
 
     private Point dragStartPosition = Point.Empty;
 
@@ -71,20 +72,6 @@ public class MdiTab : TabControl
         get { return base.Size; }
         set { base.Size = new Size(value.Width, 32); }
     }
-
-    /// <summary>
-    /// Sends the specified message to a window or windows. The SendMessage function calls the window procedure
-    /// for the specified window and does not return until the window procedure has processed the message.
-    /// </summary>
-    /// <param name="hWnd">Window whose window procedure will receive the message.</param>
-    /// <param name="wMsg">Message to be sent</param>
-    /// <param name="wParam">wParam Additional message-specific information.</param>
-    /// <param name="lParam">lParam Additional message-specific information.</param>
-    /// <returns>
-    ///     The return value specifies the result of the message processing; it depends on the message sent.
-    /// </returns>
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern int SendMessage(nint hWnd, int wMsg, bool wParam, int lParam);
 
     private void CtlTabs_ParentChanged(object sender, EventArgs e)
     {
@@ -347,12 +334,12 @@ public class MdiTab : TabControl
         if (SelectedTab != null && SelectedTab.Tag != null)
         {
             // SETREDRAW = false
-            SendMessage(Handle, WMSETREDRAW, false, 0);
+            _ = User32.SendMessage(Handle, WMSETREDRAW, 0, 0);
 
             ((TabPageTag)SelectedTab.Tag).OwnerForm.Select();
 
             // SETREDRAW = true
-            SendMessage(Handle, WMSETREDRAW, true, 0);
+            _ = User32.SendMessage(Handle, WMSETREDRAW, 1, 0);
 
             // To decide whether using Invalidate(true) or this.Update() read
             // https://blogs.msdn.microsoft.com/subhagpo/2005/02/22/whats-the-difference-between-control-invalidate-control-update-and-control-refresh/

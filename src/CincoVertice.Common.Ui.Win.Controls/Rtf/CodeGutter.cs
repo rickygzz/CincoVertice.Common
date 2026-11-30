@@ -1,4 +1,4 @@
-﻿using System.Runtime.InteropServices;
+﻿using CincoVertice.Common.WinApi.Libs;
 
 namespace CincoVertice.Common.Ui.Win.Controls.Rtf;
 
@@ -30,9 +30,6 @@ internal sealed class CodeGutter : Control
         SetStyle(ControlStyles.Selectable, false);
     }
 
-    [DllImport("user32.dll", CharSet = CharSet.Auto)]
-    private static extern nint SendMessage(nint hWnd, int wMsg, nint wParam, nint lParam);
-
     protected override void OnPaint(PaintEventArgs e)
     {
         _owner.PaintGutter(e.Graphics);
@@ -43,7 +40,7 @@ internal sealed class CodeGutter : Control
         // At the same place, since it sits at the text box's corner: a click there selects lines, the wheel scrolls
         if (m.Msg is >= WM_MOUSEFIRST and <= WM_MOUSELAST && _owner.IsHandleCreated)
         {
-            m.Result = SendMessage(_owner.Handle, m.Msg, m.WParam, m.LParam);
+            m.Result = User32.SendMessage(_owner.Handle, (uint)m.Msg, m.WParam, m.LParam);
 
             return;
         }

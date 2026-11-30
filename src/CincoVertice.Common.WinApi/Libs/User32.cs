@@ -778,6 +778,9 @@ public partial class User32
     /// <summary>A border to resize the window with.</summary>
     public const long WS_THICKFRAME = 0x00040000;
 
+    /// <summary>Shown, when its parents are (<see cref="IsWindowVisible"/> checks them too).</summary>
+    public const long WS_VISIBLE = 0x10000000;
+
     /// <summary>A value of the window, e.g. its styles with GWL_STYLE.</summary>
     [LibraryImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
     public static partial nint GetWindowLongPtr(nint hWnd, int nIndex);
@@ -986,6 +989,24 @@ public partial class User32
     /// <returns>What the window answered, which depends on the message.</returns>
     [LibraryImport("user32.dll", EntryPoint = "SendMessageW")]
     public static partial nint SendMessage(nint hWnd, uint msg, nint wParam, nint lParam);
+
+    /// <summary>
+    ///     <see cref="SendMessage(nint, uint, nint, nint)"/> with a point for the window to read or write, as a rich
+    ///     edit control's scroll position with EM_GETSCROLLPOS and EM_SETSCROLLPOS.
+    /// </summary>
+    [LibraryImport("user32.dll", EntryPoint = "SendMessageW")]
+    public static partial nint SendMessage(nint hWnd, uint msg, nint wParam, ref POINT lParam);
+
+    /// <summary>Where the window will be painted next, in client coordinates.</summary>
+    /// <param name="erase">Whether to erase the background there first.</param>
+    /// <returns>Whether there's anything to paint; the rectangle is empty when not.</returns>
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetUpdateRect(nint hWnd, out RECT rect, [MarshalAs(UnmanagedType.Bool)] bool erase);
+
+    /// <summary>The window of this thread that has the keyboard focus; 0 when none has.</summary>
+    [LibraryImport("user32.dll")]
+    public static partial nint GetFocus();
 
     /// <summary>Translates a virtual key code, e.g. with MAPVK_VK_TO_CHAR to the character it types.</summary>
     [LibraryImport("user32.dll", EntryPoint = "MapVirtualKeyW")]

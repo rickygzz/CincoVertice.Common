@@ -1,7 +1,7 @@
-﻿using System.Runtime.InteropServices;
-using CincoVertice.Common.Ui.Rtf.Models;
+﻿using CincoVertice.Common.Ui.Rtf.Models;
 using CincoVertice.Common.Ui.Rtf.Themes;
 using CincoVertice.Common.Ui.Win.Controls.Rtf.Core;
+using CincoVertice.Common.WinApi.Libs;
 
 namespace CincoVertice.Common.Ui.Win.Controls.Rtf;
 
@@ -10,9 +10,7 @@ public class ConsoleOutputControl : RichTextBox
     private readonly RtfText _rtf;
     private readonly ContextMenuStrip _contextMenu;
 
-    [DllImport("user32.dll", CharSet = CharSet.Auto)]
-    private static extern int SendMessage(nint hWnd, int wMsg, nint wParam, nint lParam);
-    private const int WM_VSCROLL = 0x115;
+    private const uint WM_VSCROLL = 0x115;
     private const int SB_BOTTOM = 7;
 
     public ConsoleOutputControl()
@@ -86,7 +84,7 @@ public class ConsoleOutputControl : RichTextBox
 
     public void ScrollToBottom()
     {
-        _ = SendMessage(Handle, WM_VSCROLL, SB_BOTTOM, nint.Zero);
+        _ = User32.SendMessage(Handle, WM_VSCROLL, SB_BOTTOM, nint.Zero);
     }
 
     private void InitializeContextMenu()

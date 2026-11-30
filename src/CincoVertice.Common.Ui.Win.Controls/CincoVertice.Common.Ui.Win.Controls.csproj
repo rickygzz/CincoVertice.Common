@@ -11,6 +11,7 @@
   <ItemGroup>
     <ProjectReference Include="..\CincoVertice.Common.Ui\CincoVertice.Common.Ui.csproj" />
     <ProjectReference Include="..\CincoVertice.Common.Utils\CincoVertice.Common.Utils.csproj" />
+    <ProjectReference Include="..\CincoVertice.Common.WinApi\CincoVertice.Common.WinApi.csproj" />
   </ItemGroup>
 
 </Project>

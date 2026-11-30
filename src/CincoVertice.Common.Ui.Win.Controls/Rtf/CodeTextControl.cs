@@ -1,8 +1,9 @@
 ﻿using System.ComponentModel;
 using System.Drawing.Drawing2D;
-using System.Runtime.InteropServices;
 using CincoVertice.Common.Ui.Win.Controls.Rtf.Core;
 using CincoVertice.Common.Utils.Highlighting;
+using CincoVertice.Common.WinApi.Libs;
+using CincoVertice.Common.WinApi.Libs.Structs;
 
 namespace CincoVertice.Common.Ui.Win.Controls.Rtf;
 
@@ -15,16 +16,16 @@ namespace CincoVertice.Common.Ui.Win.Controls.Rtf;
 /// </summary>
 public class CodeTextControl : RichTextBox
 {
-    private const int WM_SETREDRAW = 0x000B;
+    private const uint WM_SETREDRAW = 0x000B;
     private const int WM_PAINT = 0x000F;
     private const int WM_HSCROLL = 0x0114;
     private const int WM_VSCROLL = 0x0115;
     private const int WM_MOUSEWHEEL = 0x020A;
-    private const int EM_SETMARGINS = 0x00D3;
+    private const uint EM_SETMARGINS = 0x00D3;
     private const int EC_LEFTMARGIN = 1;
-    private const int EM_SETUNDOLIMIT = 0x0452;
-    private const int EM_GETSCROLLPOS = 0x04DD;
-    private const int EM_SETSCROLLPOS = 0x04DE;
+    private const uint EM_SETUNDOLIMIT = 0x0452;
+    private const uint EM_GETSCROLLPOS = 0x04DD;
+    private const uint EM_SETSCROLLPOS = 0x04DE;
 
     private const int MinGutterDigits = 2;
     private const int GutterPadding = 6;
@@ -60,20 +61,6 @@ public class CodeTextControl : RichTextBox
     // While colors are applied, which selects text; and while undo puts back a text, which it has already recorded
     private bool _isColoring;
     private bool _isRestoring;
-
-    [DllImport("user32.dll", CharSet = CharSet.Auto)]
-    private static extern nint SendMessage(nint hWnd, int wMsg, nint wParam, nint lParam);
-
-    [DllImport("user32.dll", CharSet = CharSet.Auto)]
-    private static extern nint SendMessage(nint hWnd, int wMsg, nint wParam, ref Point lParam);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool IsWindowVisible(nint hWnd);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetUpdateRect(nint hWnd, out UpdateRect rect, [MarshalAs(UnmanagedType.Bool)] bool erase);
 
     public CodeTextControl()
     {
@@ -194,9 +181,9 @@ public class CodeTextControl : RichTextBox
 
         int selectionStart = SelectionStart;
         int selectionLength = SelectionLength;
-        var scroll = default(Point);
+        var scroll = default(POINT);
 
-        _ = SendMessage(Handle, EM_GETSCROLLPOS, 0, ref scroll);
+        _ = User32.SendMessage(Handle, EM_GETSCROLLPOS, 0, ref scroll);
         bool isDrawn = StopDrawing();
         _isColoring = true;
 
@@ -214,7 +201,7 @@ public class CodeTextControl : RichTextBox
             }
 
             Select(selectionStart, selectionLength);
-            _ = SendMessage(Handle, EM_SETSCROLLPOS, 0, ref scroll);
+            _ = User32.SendMessage(Handle, EM_SETSCROLLPOS, 0, ref scroll);
         }
         finally
         {
@@ -231,11 +218,11 @@ public class CodeTextControl : RichTextBox
     /// </summary>
     private bool StopDrawing()
     {
-        bool isDrawn = IsWindowVisible(Handle);
+        bool isDrawn = User32.IsWindowVisible(Handle);
 
         if (isDrawn)
         {
-            _ = SendMessage(Handle, WM_SETREDRAW, 0, 0);
+            _ = User32.SendMessage(Handle, WM_SETREDRAW, 0, 0);
         }
 
         return isDrawn;
@@ -245,7 +232,7 @@ public class CodeTextControl : RichTextBox
     {
         if (isDrawn)
         {
-            _ = SendMessage(Handle, WM_SETREDRAW, 1, 0);
+            _ = User32.SendMessage(Handle, WM_SETREDRAW, 1, 0);
         }
     }
 
@@ -254,9 +241,9 @@ public class CodeTextControl : RichTextBox
     {
         int selectionStart = SelectionStart;
         int selectionLength = SelectionLength;
-        var scroll = default(Point);
+        var scroll = default(POINT);
 
-        _ = SendMessage(Handle, EM_GETSCROLLPOS, 0, ref scroll);
+        _ = User32.SendMessage(Handle, EM_GETSCROLLPOS, 0, ref scroll);
         bool isDrawn = StopDrawing();
         _isColoring = true;
 
@@ -267,7 +254,7 @@ public class CodeTextControl : RichTextBox
             _coloredLength = TextLength;
 
             Select(selectionStart, selectionLength);
-            _ = SendMessage(Handle, EM_SETSCROLLPOS, 0, ref scroll);
+            _ = User32.SendMessage(Handle, EM_SETSCROLLPOS, 0, ref scroll);
         }
         finally
         {
@@ -410,7 +397,7 @@ public class CodeTextControl : RichTextBox
         if (m.Msg == WM_PAINT)
         {
             // Read before RichTextBox paints, which empties it
-            Rectangle painted = GetUpdateRect(Handle, out UpdateRect area, false)
+            Rectangle painted = User32.GetUpdateRect(Handle, out RECT area, false)
                 ? Rectangle.FromLTRB(area.Left, area.Top, area.Right, area.Bottom)
                 : Rectangle.Empty;
 
@@ -455,7 +442,7 @@ public class CodeTextControl : RichTextBox
         base.OnHandleCreated(e);
 
         // Each color would be a step of its undo, so there's none: CodeUndoHistory does it
-        _ = SendMessage(Handle, EM_SETUNDOLIMIT, 0, 0);
+        _ = User32.SendMessage(Handle, EM_SETUNDOLIMIT, 0, 0);
 
         UpdateGutterWidth(force: true);
         PlaceGutter();
@@ -910,18 +897,9 @@ public class CodeTextControl : RichTextBox
         _gutterWidth = TextRenderer.MeasureText(new string('9', digits), ShownFont).Width + (GutterPadding * 2);
 
         // RichTextBox zooms its margin too
-        _ = SendMessage(Handle, EM_SETMARGINS, EC_LEFTMARGIN, (int)Math.Ceiling((_gutterWidth + TextGap) / _zoom));
+        int margin = (int)Math.Ceiling((_gutterWidth + TextGap) / _zoom);
+        _ = User32.SendMessage(Handle, EM_SETMARGINS, EC_LEFTMARGIN, margin);
         PlaceGutter();
         Invalidate();
-    }
-
-    // RECT, as GetUpdateRect writes it
-    [StructLayout(LayoutKind.Sequential)]
-    private struct UpdateRect
-    {
-        public int Left;
-        public int Top;
-        public int Right;
-        public int Bottom;
     }
 }
