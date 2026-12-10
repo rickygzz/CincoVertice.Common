@@ -86,6 +86,7 @@ public class ExpressionTokenizerTests
         [
             ["pi",        new List<Token>() { new(TokenType.Identifier, "pi", 0), new(TokenType.EndOfExpression, string.Empty, 2) }],
             ["_x1",       new List<Token>() { new(TokenType.Identifier, "_x1", 0), new(TokenType.EndOfExpression, string.Empty, 3) }],
+            ["São",       new List<Token>() { new(TokenType.Identifier, "São", 0), new(TokenType.EndOfExpression, string.Empty, 3) }],
             ["2pi",       new List<Token>() { new(TokenType.Number, "2", 0), new(TokenType.Identifier, "pi", 1), new(TokenType.EndOfExpression, string.Empty, 3) }],
             ["sqrt(2)",   new List<Token>() { new(TokenType.Identifier, "sqrt", 0), new(TokenType.LeftParenthesis, "(", 4), new(TokenType.Number, "2", 5), new(TokenType.RightParenthesis, ")", 6), new(TokenType.EndOfExpression, string.Empty, 7) }],
             ["max(1, 2)", new List<Token>() { new(TokenType.Identifier, "max", 0), new(TokenType.LeftParenthesis, "(", 3), new(TokenType.Number, "1", 4), new(TokenType.Comma, ",", 5), new(TokenType.Number, "2", 7), new(TokenType.RightParenthesis, ")", 8), new(TokenType.EndOfExpression, string.Empty, 9) }],
@@ -127,7 +128,7 @@ public class ExpressionTokenizerTests
     [InlineData("1.2.3", 3)]
     [InlineData(".", 0)]
     [InlineData("2 + .", 4)]
-    [InlineData("é", 0)]
+    [InlineData("§", 0)]
     [InlineData("1 + 79228162514264337593543950336", 4)]
     public void ExpressionTokenizer_InvalidInput_ThrowsWithPosition(string expression, int expectedPosition)
     {

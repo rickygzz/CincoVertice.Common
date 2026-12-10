@@ -52,7 +52,7 @@ public partial class ExpressionTokenizer
                 continue;
             }
 
-            if (char.IsAsciiLetter(_currentChar) || _currentChar == '_')
+            if (char.IsLetter(_currentChar) || _currentChar == '_')
             {
                 tokens.Add(ReadIdentifier());
                 continue;
@@ -264,7 +264,7 @@ public partial class ExpressionTokenizer
     {
         int startPosition = _position;
 
-        while (char.IsAsciiLetterOrDigit(_currentChar) || _currentChar == '_')
+        while (char.IsLetter(_currentChar) || char.IsAsciiDigit(_currentChar) || _currentChar == '_')
         {
             Advance();
         }
