@@ -14,18 +14,14 @@ namespace CincoVertice.Common.Ui.Win.Controls.Rtf;
 /// count display lines. It keeps its own undo (CodeUndoHistory), because RichTextBox's would also undo the colors,
 /// and it only takes plain text, so a paste can't bring in other fonts.
 /// </summary>
-public class CodeTextControl : RichTextBox
+public class CodeTextControl : UndoableRichTextBox
 {
-    private const uint WM_SETREDRAW = 0x000B;
     private const int WM_PAINT = 0x000F;
     private const int WM_HSCROLL = 0x0114;
     private const int WM_VSCROLL = 0x0115;
     private const int WM_MOUSEWHEEL = 0x020A;
     private const uint EM_SETMARGINS = 0x00D3;
     private const int EC_LEFTMARGIN = 1;
-    private const uint EM_SETUNDOLIMIT = 0x0452;
-    private const uint EM_GETSCROLLPOS = 0x04DD;
-    private const uint EM_SETSCROLLPOS = 0x04DE;
 
     private const int MinGutterDigits = 2;
     private const int GutterPadding = 6;
@@ -43,7 +39,6 @@ public class CodeTextControl : RichTextBox
     private static readonly Color DarkSquiggle = Color.FromArgb(244, 71, 71);
 
     private readonly ToolTip _toolTip = new();
-    private readonly CodeUndoHistory _history = new();
     private readonly CodeGutter _gutter;
 
     private IReadOnlyList<CodeMark> _marks = [];
@@ -57,10 +52,6 @@ public class CodeTextControl : RichTextBox
     private string? _shownMessage;
     private float _zoom = 1;
     private Font? _zoomedFont;
-
-    // While colors are applied, which selects text; and while undo puts back a text, which it has already recorded
-    private bool _isColoring;
-    private bool _isRestoring;
 
     public CodeTextControl()
     {
@@ -151,18 +142,7 @@ public class CodeTextControl : RichTextBox
     /// <summary>Shows a new text, without colors or marks, that undo can't go back from.</summary>
     public void SetCode(string text)
     {
-        _isRestoring = true;
-
-        try
-        {
-            Text = text;
-        }
-        finally
-        {
-            _isRestoring = false;
-        }
-
-        _history.Reset(Text);
+        StartText(text);
         _marks = [];
         _colored = [];
         _backgrounds = [];
@@ -174,20 +154,15 @@ public class CodeTextControl : RichTextBox
     /// <summary>
     ///     Colors the background of these parts, in order, a later one over an earlier one, and of nothing else; drawn
     ///     once when all are colored. Like the text's colors, they're no step of undo and leave the text unchanged.
+    ///     Drawing stops only while it's shown (<see cref="UndoableRichTextBox.Recolor" />): turned on again while
+    ///     hidden, the window showed behind WinForms' back, which then never showed it, nor the gutter that follows it
+    ///     (as when the font changed before the window first showed, on a monitor with other scaling).
     /// </summary>
     public void SetBackgrounds(IReadOnlyList<CodeBackground> backgrounds)
     {
         _backgrounds = backgrounds;
 
-        int selectionStart = SelectionStart;
-        int selectionLength = SelectionLength;
-        var scroll = default(POINT);
-
-        _ = User32.SendMessage(Handle, EM_GETSCROLLPOS, 0, ref scroll);
-        bool isDrawn = StopDrawing();
-        _isColoring = true;
-
-        try
+        Recolor(() =>
         {
             Select(0, TextLength);
             SelectionBackColor = BackColor;
@@ -199,93 +174,18 @@ public class CodeTextControl : RichTextBox
                 Select(start, Math.Clamp(background.Length, 0, TextLength - start));
                 SelectionBackColor = background.Color;
             }
-
-            Select(selectionStart, selectionLength);
-            _ = User32.SendMessage(Handle, EM_SETSCROLLPOS, 0, ref scroll);
-        }
-        finally
-        {
-            _isColoring = false;
-            DrawAgain(isDrawn);
-            Invalidate();
-        }
-    }
-
-    /// <summary>
-    ///     Stops the text box drawing, while it's colored, when it's shown; whether it was. Not when it isn't: drawing
-    ///     on again makes its window visible, and WinForms, not told, then never showed it, nor the gutter that follows
-    ///     it (as when the font changed before the window first showed, on a monitor with other scaling).
-    /// </summary>
-    private bool StopDrawing()
-    {
-        bool isDrawn = User32.IsWindowVisible(Handle);
-
-        if (isDrawn)
-        {
-            _ = User32.SendMessage(Handle, WM_SETREDRAW, 0, 0);
-        }
-
-        return isDrawn;
-    }
-
-    private void DrawAgain(bool isDrawn)
-    {
-        if (isDrawn)
-        {
-            _ = User32.SendMessage(Handle, WM_SETREDRAW, 1, 0);
-        }
+        });
     }
 
     /// <summary>Colors the text as given, and everything else with ForeColor.</summary>
     public void SetHighlights(IReadOnlyList<CodeSpan> spans)
     {
-        int selectionStart = SelectionStart;
-        int selectionLength = SelectionLength;
-        var scroll = default(POINT);
-
-        _ = User32.SendMessage(Handle, EM_GETSCROLLPOS, 0, ref scroll);
-        bool isDrawn = StopDrawing();
-        _isColoring = true;
-
-        try
+        Recolor(() =>
         {
             ApplyColors(spans);
             _colored = spans;
             _coloredLength = TextLength;
-
-            Select(selectionStart, selectionLength);
-            _ = User32.SendMessage(Handle, EM_SETSCROLLPOS, 0, ref scroll);
-        }
-        finally
-        {
-            _isColoring = false;
-            DrawAgain(isDrawn);
-            Invalidate();
-        }
-    }
-
-    public void UndoEdit()
-    {
-        if (_history.Undo() is CodeTextState state)
-        {
-            Restore(state);
-        }
-    }
-
-    public void RedoEdit()
-    {
-        if (_history.Redo() is CodeTextState state)
-        {
-            Restore(state);
-        }
-    }
-
-    public void PasteText()
-    {
-        if (!ReadOnly && Clipboard.ContainsText())
-        {
-            SelectedText = Clipboard.GetText().Replace("\r\n", "\n");
-        }
+        });
     }
 
     public void ResetZoom()
@@ -364,25 +264,7 @@ public class CodeTextControl : RichTextBox
     {
         switch (keyData)
         {
-            case Keys.Control | Keys.Z:
-                UndoEdit();
-                return true;
-
-            case Keys.Control | Keys.Y:
-            case Keys.Control | Keys.Shift | Keys.Z:
-                RedoEdit();
-                return true;
-
-            case Keys.Control | Keys.V:
-            case Keys.Shift | Keys.Insert:
-                PasteText();
-                return true;
-
-            // RichTextBox's own shortcuts to align the text, and for line spacing: this text only has colors
-            case Keys.Control | Keys.L:
-            case Keys.Control | Keys.R:
-            case Keys.Control | Keys.E:
-            case Keys.Control | Keys.J:
+            // RichTextBox's own shortcuts for line spacing: this text only has colors
             case Keys.Control | Keys.D1:
             case Keys.Control | Keys.D2:
             case Keys.Control | Keys.D5:
@@ -441,9 +323,6 @@ public class CodeTextControl : RichTextBox
     {
         base.OnHandleCreated(e);
 
-        // Each color would be a step of its undo, so there's none: CodeUndoHistory does it
-        _ = User32.SendMessage(Handle, EM_SETUNDOLIMIT, 0, 0);
-
         UpdateGutterWidth(force: true);
         PlaceGutter();
     }
@@ -480,17 +359,12 @@ public class CodeTextControl : RichTextBox
 
     protected override void OnTextChanged(EventArgs e)
     {
-        if (_isColoring)
+        base.OnTextChanged(e);
+
+        if (IsRecoloring)
         {
             return;
         }
-
-        if (!_isRestoring)
-        {
-            _history.Record(Text, SelectionStart);
-        }
-
-        base.OnTextChanged(e);
 
         UpdateGutterWidth(force: false);
         InvalidateMarks();
@@ -533,7 +407,7 @@ public class CodeTextControl : RichTextBox
 
     protected override void OnSelectionChanged(EventArgs e)
     {
-        if (_isColoring)
+        if (IsRecoloring)
         {
             return;
         }
@@ -689,22 +563,7 @@ public class CodeTextControl : RichTextBox
     private void ApplyColors(IReadOnlyList<CodeSpan> spans)
     {
         int shift = TextLength - _coloredLength;
-        int maxSame = Math.Min(_colored.Count, spans.Count);
-        int prefix = 0;
-
-        while (prefix < maxSame && _colored[prefix] == spans[prefix])
-        {
-            prefix++;
-        }
-
-        int suffix = 0;
-
-        while (suffix < maxSame - prefix
-            && _colored[_colored.Count - suffix - 1] with { Start = _colored[_colored.Count - suffix - 1].Start + shift }
-                == spans[spans.Count - suffix - 1])
-        {
-            suffix++;
-        }
+        (int prefix, int suffix) = SpanChanges.Of(_colored, spans, span => span with { Start = span.Start + shift });
 
         int start = prefix == 0 ? 0 : spans[prefix - 1].Start + spans[prefix - 1].Length;
         int end = suffix == 0 ? TextLength : spans[spans.Count - suffix].Start;
@@ -717,45 +576,6 @@ public class CodeTextControl : RichTextBox
             Select(spans[i].Start, spans[i].Length);
             SelectionColor = ColorOf(spans[i].Kind);
         }
-    }
-
-    /// <summary>Puts back a text, replacing only what differs, so the colors of the rest stay.</summary>
-    private void Restore(CodeTextState state)
-    {
-        string text = Text;
-        int prefix = 0;
-        int maxPrefix = Math.Min(text.Length, state.Text.Length);
-
-        while (prefix < maxPrefix && text[prefix] == state.Text[prefix])
-        {
-            prefix++;
-        }
-
-        int suffix = 0;
-        int maxSuffix = maxPrefix - prefix;
-
-        while (suffix < maxSuffix && text[^(suffix + 1)] == state.Text[^(suffix + 1)])
-        {
-            suffix++;
-        }
-
-        string replacement = state.Text[prefix..^suffix];
-
-        _isRestoring = true;
-
-        try
-        {
-            Select(prefix, text.Length - prefix - suffix);
-            SelectedText = replacement;
-        }
-        finally
-        {
-            _isRestoring = false;
-        }
-
-        // Where the change is, so it can be seen
-        Select(prefix + replacement.Length, 0);
-        ScrollToCaret();
     }
 
     /// <summary>The font at the size the text shows now, for what's painted over it.</summary>

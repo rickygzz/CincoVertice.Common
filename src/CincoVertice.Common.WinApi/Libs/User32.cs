@@ -982,6 +982,15 @@ public partial class User32
     /// <summary>Scrolls an edit or rich edit control by lParam lines: down when positive, up when negative.</summary>
     public const uint EM_LINESCROLL = 0x00B6;
 
+    /// <summary>How many steps a rich edit control's own undo keeps (wParam); 0 turns it off.</summary>
+    public const uint EM_SETUNDOLIMIT = 0x0452;
+
+    /// <summary>A rich edit control's scroll position, in pixels, into the POINT given.</summary>
+    public const uint EM_GETSCROLLPOS = 0x04DD;
+
+    /// <summary>Scrolls a rich edit control to the position in the POINT given, in pixels.</summary>
+    public const uint EM_SETSCROLLPOS = 0x04DE;
+
     /// <summary>
     ///     Sends a message to a window and waits until it's handled. Only for windows of this thread, or ones that
     ///     answer: one that doesn't blocks the caller.

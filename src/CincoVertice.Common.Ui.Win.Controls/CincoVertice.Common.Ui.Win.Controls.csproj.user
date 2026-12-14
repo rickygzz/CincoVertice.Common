@@ -14,5 +14,8 @@
     <Compile Update="Rtf\ConsoleOutputControl.cs">
       <SubType>Component</SubType>
     </Compile>
+    <Compile Update="Rtf\UndoableRichTextBox.cs">
+      <SubType>Component</SubType>
+    </Compile>
   </ItemGroup>
 </Project>
