@@ -992,6 +992,12 @@ public partial class User32
     public const uint EM_SETSCROLLPOS = 0x04DE;
 
     /// <summary>
+    ///     Draws a rich edit control's text on a device, as a page to print (wParam 1), or only measures it (0), from a
+    ///     FORMATRANGE; with lParam 0, frees what it kept for that.
+    /// </summary>
+    public const uint EM_FORMATRANGE = 0x0439;
+
+    /// <summary>
     ///     Sends a message to a window and waits until it's handled. Only for windows of this thread, or ones that
     ///     answer: one that doesn't blocks the caller.
     /// </summary>
@@ -1005,6 +1011,14 @@ public partial class User32
     /// </summary>
     [LibraryImport("user32.dll", EntryPoint = "SendMessageW")]
     public static partial nint SendMessage(nint hWnd, uint msg, nint wParam, ref POINT lParam);
+
+    /// <summary>
+    ///     <see cref="SendMessage(nint, uint, nint, nint)"/> with what a rich edit control is to draw, as a page to print
+    ///     with EM_FORMATRANGE.
+    /// </summary>
+    /// <returns>For EM_FORMATRANGE, the first character that didn't fit.</returns>
+    [LibraryImport("user32.dll", EntryPoint = "SendMessageW")]
+    public static partial nint SendMessage(nint hWnd, uint msg, nint wParam, ref FORMATRANGE lParam);
 
     /// <summary>Where the window will be painted next, in client coordinates.</summary>
     /// <param name="erase">Whether to erase the background there first.</param>
