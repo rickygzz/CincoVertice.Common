@@ -531,30 +531,7 @@ public class CodeTextControl : UndoableRichTextBox
         _gutter.Invalidate();
     }
 
-    private Color ColorOf(CodeSpanKind kind) => _isDark ? DarkColorOf(kind) : LightColorOf(kind);
-
-    // As Visual Studio Code's dark theme colors them
-    private static Color DarkColorOf(CodeSpanKind kind) => kind switch
-    {
-        CodeSpanKind.Comment => Color.FromArgb(106, 153, 85),
-        CodeSpanKind.Keyword => Color.FromArgb(86, 156, 214),
-        CodeSpanKind.Text => Color.FromArgb(206, 145, 120),
-        CodeSpanKind.Number => Color.FromArgb(181, 206, 168),
-        CodeSpanKind.Function => Color.FromArgb(220, 220, 170),
-        CodeSpanKind.Key => Color.FromArgb(156, 220, 254),
-        _ => DarkFore,
-    };
-
-    private static Color LightColorOf(CodeSpanKind kind) => kind switch
-    {
-        CodeSpanKind.Comment => Color.FromArgb(0, 128, 0),
-        CodeSpanKind.Keyword => Color.FromArgb(0, 0, 255),
-        CodeSpanKind.Text => Color.FromArgb(163, 21, 21),
-        CodeSpanKind.Number => Color.FromArgb(9, 134, 88),
-        CodeSpanKind.Function => Color.FromArgb(116, 83, 31),
-        CodeSpanKind.Key => Color.FromArgb(0, 16, 128),
-        _ => Color.Black,
-    };
+    private Color ColorOf(CodeSpanKind kind) => CodeColors.Of(kind, _isDark);
 
     /// <summary>
     ///     Colors only between the spans that are the same as last time at the start and, moved by the edit, at the end.
