@@ -6,6 +6,7 @@ using Xunit;
 namespace CincoVertice.Common.WinApi.Tests.Helpers;
 
 /// <summary>With a real hook, and F24, which keyboards don't have and programs don't use.</summary>
+[Trait("Category", "Desktop")]
 public class InputHookTests
 {
     [Fact]

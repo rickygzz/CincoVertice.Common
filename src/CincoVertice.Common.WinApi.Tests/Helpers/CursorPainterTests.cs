@@ -9,6 +9,7 @@ using Xunit;
 namespace CincoVertice.Common.WinApi.Tests.Helpers;
 
 /// <summary>With the real mouse pointer, which it moves for a moment and puts back.</summary>
+[Trait("Category", "Desktop")]
 public class CursorPainterTests
 {
     private static int NotWhite(Bitmap image, Rectangle area)

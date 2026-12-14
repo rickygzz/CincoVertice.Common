@@ -5,6 +5,7 @@ using Xunit;
 
 namespace CincoVertice.Common.WinApi.Tests.Helpers;
 
+[Trait("Category", "Desktop")]
 public class InputSimulatorTests
 {
     private const KeyboardInputDwFlags Unicode = KeyboardInputDwFlags.KEYEVENTF_UNICODE;
