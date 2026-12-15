@@ -1027,6 +1027,21 @@ public partial class User32
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool GetUpdateRect(nint hWnd, out RECT rect, [MarshalAs(UnmanagedType.Bool)] bool erase);
 
+    /// <summary>
+    ///     Removes the caret from the screen, if the window owns it, without destroying it. Hiding is cumulative: each
+    ///     call needs a <see cref="ShowCaret" />.
+    /// </summary>
+    /// <returns>Whether the window owns the caret; false when it doesn't, and nothing changed.</returns>
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool HideCaret(nint hWnd);
+
+    /// <summary>Shows the caret again after <see cref="HideCaret" />, if the window owns it.</summary>
+    /// <returns>Whether the window owns the caret.</returns>
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool ShowCaret(nint hWnd);
+
     /// <summary>The window of this thread that has the keyboard focus; 0 when none has.</summary>
     [LibraryImport("user32.dll")]
     public static partial nint GetFocus();
