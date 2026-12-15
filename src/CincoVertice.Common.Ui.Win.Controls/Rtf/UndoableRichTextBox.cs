@@ -80,9 +80,11 @@ public class UndoableRichTextBox : RichTextBox
     /// <summary>
     ///     Applies colors, which select text, drawn once when done, then puts back the selection and where the text was
     ///     scrolled to, unless <paramref name="keepsView" /> is false, when <paramref name="apply" /> chose them.
+    ///     Repaints the whole box, or only <paramref name="repainted" />, when given, the area <paramref name="apply" />
+    ///     changed: a full repaint at every key blinks what's drawn over the text.
     ///     Drawing is stopped only while shown: turning it on again would show a hidden window behind WinForms' back.
     /// </summary>
-    protected void Recolor(Action apply, bool keepsView = true)
+    protected void Recolor(Action apply, bool keepsView = true, Func<Rectangle>? repainted = null)
     {
         int selectionStart = SelectionStart;
         int selectionLength = SelectionLength;
@@ -117,7 +119,14 @@ public class UndoableRichTextBox : RichTextBox
                 _ = User32.SendMessage(Handle, User32.WM_SETREDRAW, 1, 0);
             }
 
-            Invalidate();
+            if (repainted is null)
+            {
+                Invalidate();
+            }
+            else
+            {
+                Invalidate(repainted());
+            }
         }
     }
 
