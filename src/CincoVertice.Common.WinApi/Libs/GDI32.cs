@@ -131,6 +131,11 @@ public partial class GDI32
     [LibraryImport("gdi32.dll")]
     public static partial int DeleteObject(nint hObject);
 
+    /// <summary>Limits drawing on a device context to inside a rectangle and what it was limited to before.</summary>
+    /// <returns>The kind of region drawing is now limited to; 0 on an error.</returns>
+    [LibraryImport("gdi32.dll")]
+    public static partial int IntersectClipRect(nint hDC, int left, int top, int right, int bottom);
+
     /// <summary>
     ///     The SelectObject function selects an object into the specified device context (DC). The new object
     ///     replaces the previous object of the same type.

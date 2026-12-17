@@ -893,6 +893,15 @@ public partial class User32
     public const int WH_KEYBOARD_LL = 13;
 
     /// <summary>Messages a low-level hook gets, in its wParam.</summary>
+    /// <summary>Asks a window to draw its client area on the device context given in wParam.</summary>
+    public const int WM_PRINTCLIENT = 0x0318;
+
+    /// <summary><see cref="WM_PRINTCLIENT" />: draw the client area.</summary>
+    public const int PRF_CLIENT = 0x0004;
+
+    /// <summary><see cref="WM_PRINTCLIENT" />: erase the background first.</summary>
+    public const int PRF_ERASEBKGND = 0x0008;
+
     public const int WM_KEYDOWN = 0x0100;
     public const int WM_KEYUP = 0x0101;
     public const int WM_SYSKEYDOWN = 0x0104;
@@ -1041,6 +1050,49 @@ public partial class User32
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool ShowCaret(nint hWnd);
+
+    /// <summary>
+    ///     Starts painting a window in answer to WM_PAINT: what to paint, and a device context clipped to it; the caret is
+    ///     hidden until <see cref="EndPaint" />, which every call needs.
+    /// </summary>
+    /// <returns>The device context to paint on; 0 when none is available.</returns>
+    [LibraryImport("user32.dll")]
+    public static partial nint BeginPaint(nint hWnd, out PAINTSTRUCT paint);
+
+    /// <summary>Ends painting started by <see cref="BeginPaint" />: the area painted is valid again.</summary>
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool EndPaint(nint hWnd, in PAINTSTRUCT paint);
+
+    /// <summary>What <see cref="BeginPaint" /> gives: the device context and the area to paint.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct PAINTSTRUCT
+    {
+        /// <summary>The device context to paint on.</summary>
+        public nint Hdc;
+
+        /// <summary>Whether the background must be erased (nonzero).</summary>
+        public int Erase;
+
+        /// <summary>The area to paint, in client coordinates.</summary>
+        public RECT Paint;
+
+        /// <summary>Reserved for Windows.</summary>
+        public int Restore;
+
+        /// <summary>Reserved for Windows.</summary>
+        public int IncUpdate;
+
+        /// <summary>Reserved for Windows: 32 bytes.</summary>
+        public ReservedBytes Reserved;
+    }
+
+    /// <summary>32 bytes Windows keeps for itself at the end of <see cref="PAINTSTRUCT" />.</summary>
+    [System.Runtime.CompilerServices.InlineArray(8)]
+    public struct ReservedBytes
+    {
+        private int _element;
+    }
 
     /// <summary>The window of this thread that has the keyboard focus; 0 when none has.</summary>
     [LibraryImport("user32.dll")]
