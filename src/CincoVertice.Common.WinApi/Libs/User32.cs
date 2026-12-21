@@ -1155,6 +1155,71 @@ public partial class User32
     [LibraryImport("user32.dll", SetLastError = true)]
     public static partial int TrackPopupMenuEx(nint hMenu, uint uFlags, int x, int y, nint hwnd, nint lptpm);
 
+    /// <summary>With MENUITEMINFO: <see cref="MENUITEMINFO.fState" /> is read.</summary>
+    public const uint MIIM_STATE = 0x0001;
+
+    /// <summary>With MENUITEMINFO: <see cref="MENUITEMINFO.wID" /> is read.</summary>
+    public const uint MIIM_ID = 0x0002;
+
+    /// <summary>With MENUITEMINFO: <see cref="MENUITEMINFO.hSubMenu" /> is read.</summary>
+    public const uint MIIM_SUBMENU = 0x0004;
+
+    /// <summary>With MENUITEMINFO: the text, in <see cref="MENUITEMINFO.dwTypeData" /> and its length.</summary>
+    public const uint MIIM_STRING = 0x0040;
+
+    /// <summary>With MENUITEMINFO: <see cref="MENUITEMINFO.fType" /> is read.</summary>
+    public const uint MIIM_FTYPE = 0x0100;
+
+    /// <summary>A menu item's type: a line between items.</summary>
+    public const uint MFT_SEPARATOR = 0x0800;
+
+    /// <summary>A menu item's state: greyed, it can't be chosen.</summary>
+    public const uint MFS_DISABLED = 0x0003;
+
+    /// <summary>A menu item's state: ticked.</summary>
+    public const uint MFS_CHECKED = 0x0008;
+
+    /// <summary>A menu item, as GetMenuItemInfo reads it.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct MENUITEMINFO
+    {
+        /// <summary>Its size: set it before the call.</summary>
+        public uint cbSize;
+
+        /// <summary>What to read: MIIM_ flags.</summary>
+        public uint fMask;
+
+        public uint fType;
+        public uint fState;
+        public uint wID;
+        public nint hSubMenu;
+        public nint hbmpChecked;
+        public nint hbmpUnchecked;
+        public nuint dwItemData;
+
+        /// <summary>With MIIM_STRING, a buffer of <see cref="cch" /> characters, or 0 for the text's length.</summary>
+        public nint dwTypeData;
+
+        /// <summary>The buffer's length in characters; after the call, the text's, without its ending zero.</summary>
+        public uint cch;
+
+        public nint hbmpItem;
+    }
+
+    /// <returns>The number of items of a menu; -1 when it isn't one.</returns>
+    [LibraryImport("user32.dll", SetLastError = true)]
+    public static partial int GetMenuItemCount(nint hMenu);
+
+    /// <summary>Reads a menu item: what <see cref="MENUITEMINFO.fMask" /> asks for.</summary>
+    /// <param name="fByPosition">Whether <paramref name="item" /> is a position, rather than a command id.</param>
+    [LibraryImport("user32.dll", EntryPoint = "GetMenuItemInfoW", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetMenuItemInfo(
+        nint hMenu,
+        uint item,
+        [MarshalAs(UnmanagedType.Bool)] bool fByPosition,
+        ref MENUITEMINFO lpmii);
+
     [LibraryImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool DestroyIcon(nint hIcon);

@@ -14,6 +14,9 @@ public static partial class Shell32
     /// <summary>The IID of <see cref="IContextMenu" />.</summary>
     public static readonly Guid IID_IContextMenu = new("000214E4-0000-0000-C000-000000000046");
 
+    /// <summary>The IID of IDataObject, as GetUIObjectOf gives it for shell items.</summary>
+    public static readonly Guid IID_IDataObject = new("0000010E-0000-0000-C000-000000000046");
+
     /// <summary>What <see cref="SHGetFileInfo" /> is asked for.</summary>
     [Flags]
     public enum FileInfoFlags : uint
@@ -206,6 +209,22 @@ public static partial class Shell32
         /// <param name="pszName">A buffer of <paramref name="cchMax" /> characters.</param>
         [PreserveSig]
         int GetCommandString(nuint idCmd, uint uType, nint pReserved, nint pszName, uint cchMax);
+    }
+
+    /// <summary>
+    ///     How a program's shell extension (as 7-Zip's context menu) is told which items it's for, once made from its
+    ///     CLSID: Windows Explorer calls it before <see cref="IContextMenu.QueryContextMenu" />.
+    /// </summary>
+    [ComImport]
+    [Guid("000214E8-0000-0000-C000-000000000046")]
+    [InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    public interface IShellExtInit
+    {
+        /// <param name="pidlFolder">The folder that holds the items, or 0.</param>
+        /// <param name="pdtobj">An IDataObject of the items (<see cref="IID_IDataObject" />).</param>
+        /// <param name="hkeyProgID">The items' type's registry key, or 0.</param>
+        [PreserveSig]
+        int Initialize(nint pidlFolder, nint pdtobj, nint hkeyProgID);
     }
 
     /// <summary>A context menu that draws its own items (Send to, Open with): it's given the menu's messages.</summary>
