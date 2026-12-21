@@ -1134,4 +1134,28 @@ public partial class User32
         int cchBuff,
         uint wFlags,
         nint dwhkl);
+
+    /// <summary>Makes an empty menu, to fill and show with TrackPopupMenuEx; DestroyMenu frees it.</summary>
+    [LibraryImport("user32.dll", SetLastError = true)]
+    public static partial nint CreatePopupMenu();
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool DestroyMenu(nint hMenu);
+
+    /// <summary>With TrackPopupMenuEx: returns the command chosen rather than posting it.</summary>
+    public const uint TPM_RETURNCMD = 0x0100;
+
+    /// <summary>With TrackPopupMenuEx: the right button chooses too, as in a context menu.</summary>
+    public const uint TPM_RIGHTBUTTON = 0x0002;
+
+    /// <summary>Shows a menu at a point of the screen and waits until it closes.</summary>
+    /// <param name="hwnd">The window that gets its messages: it must be in front.</param>
+    /// <returns>With <see cref="TPM_RETURNCMD" />, the command chosen; 0 for none.</returns>
+    [LibraryImport("user32.dll", SetLastError = true)]
+    public static partial int TrackPopupMenuEx(nint hMenu, uint uFlags, int x, int y, nint hwnd, nint lptpm);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool DestroyIcon(nint hIcon);
 }
