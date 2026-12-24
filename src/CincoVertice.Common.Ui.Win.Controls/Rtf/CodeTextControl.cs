@@ -23,6 +23,9 @@ public class CodeTextControl : UndoableRichTextBox
     private const uint EM_SETMARGINS = 0x00D3;
     private const int EC_LEFTMARGIN = 1;
 
+    // Large, so the scale measured from it is precise
+    private const int MeasuredMargin = 1000;
+
     private const int MinGutterDigits = 2;
     private const int GutterPadding = 6;
     private const int TextGap = 4;
@@ -51,6 +54,9 @@ public class CodeTextControl : UndoableRichTextBox
     private bool _hadSelection;
     private string? _shownMessage;
     private float _zoom = 1;
+
+    // How large RichEdit really draws its font and margin: the zoom, times what a monitor's scaling adds (MeasureScale)
+    private float _scale = 1;
     private Font? _zoomedFont;
 
     public CodeTextControl()
@@ -389,10 +395,23 @@ public class CodeTextControl : UndoableRichTextBox
     {
         base.OnVisibleChanged(e);
 
+        if (Visible)
+        {
+            UpdateGutterWidth(force: true);
+        }
+
         // Placed again: setting the text before the form is shown creates the window before the form lays it out,
         // so it was placed while it had no size yet
         PlaceGutter();
         _gutter.Visible = Visible;
+    }
+
+    /// <summary>RichEdit draws at the new monitor's scaling by now, its margin too.</summary>
+    protected override void OnDpiChangedAfterParent(EventArgs e)
+    {
+        base.OnDpiChangedAfterParent(e);
+
+        UpdateGutterWidth(force: true);
     }
 
     /// <summary>The gutter goes on the same parent, over this, so it covers the left margin.</summary>
@@ -560,12 +579,12 @@ public class CodeTextControl : UndoableRichTextBox
     {
         get
         {
-            if (_zoom == 1)
+            if (_scale == 1)
             {
                 return Font;
             }
 
-            return _zoomedFont ??= new Font(Font.FontFamily, Font.Size * _zoom, Font.Style);
+            return _zoomedFont ??= new Font(Font.FontFamily, Font.Size * _scale, Font.Style);
         }
     }
 
@@ -690,13 +709,41 @@ public class CodeTextControl : UndoableRichTextBox
             return;
         }
 
+        MeasureScale();
         _gutterDigits = digits;
         _gutterWidth = TextRenderer.MeasureText(new string('9', digits), ShownFont).Width + (GutterPadding * 2);
 
-        // RichTextBox zooms its margin too
-        int margin = (int)Math.Ceiling((_gutterWidth + TextGap) / _zoom);
+        // RichEdit scales its margin as its text
+        int margin = (int)Math.Ceiling((_gutterWidth + TextGap) / _scale);
         _ = User32.SendMessage(Handle, EM_SETMARGINS, EC_LEFTMARGIN, margin);
         PlaceGutter();
         Invalidate();
+    }
+
+    /// <summary>
+    ///     Asks RichEdit where it puts a margin, which it scales as its text: not only by the zoom. It turns pixels into
+    ///     points at the scaling Windows started at and draws them at its monitor's, so on a monitor at 100% beside a
+    ///     laptop at 125% both come out at 0.8, and the gutter covered part of each line's first letter.
+    /// </summary>
+    private void MeasureScale()
+    {
+        // The difference, since the text may be scrolled sideways
+        _ = User32.SendMessage(Handle, EM_SETMARGINS, EC_LEFTMARGIN, 0);
+        int without = GetPositionFromCharIndex(0).X;
+        _ = User32.SendMessage(Handle, EM_SETMARGINS, EC_LEFTMARGIN, MeasuredMargin);
+        float scale = (GetPositionFromCharIndex(0).X - without) / (float)MeasuredMargin;
+
+        // Rounding aside, the zoom alone; nothing sensible measured, too
+        if (scale <= 0 || Math.Abs((scale / _zoom) - 1) < 0.01f)
+        {
+            scale = _zoom;
+        }
+
+        if (scale != _scale)
+        {
+            _scale = scale;
+            _zoomedFont?.Dispose();
+            _zoomedFont = null;
+        }
     }
 }
