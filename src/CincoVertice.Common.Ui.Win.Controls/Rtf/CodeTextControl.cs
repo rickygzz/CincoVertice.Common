@@ -1,5 +1,6 @@
 ﻿using System.ComponentModel;
 using System.Drawing.Drawing2D;
+using System.Runtime.InteropServices;
 using CincoVertice.Common.Ui.Win.Controls.Rtf.Core;
 using CincoVertice.Common.Utils.Highlighting;
 using CincoVertice.Common.WinApi.Libs;
@@ -20,6 +21,9 @@ public class CodeTextControl : UndoableRichTextBox
     private const int WM_HSCROLL = 0x0114;
     private const int WM_VSCROLL = 0x0115;
     private const int WM_MOUSEWHEEL = 0x020A;
+    private const int MK_SHIFT = 0x0004;
+    private const int MK_CONTROL = 0x0008;
+    private const int WheelNotch = 120;
     private const uint EM_SETMARGINS = 0x00D3;
     private const int EC_LEFTMARGIN = 1;
 
@@ -303,6 +307,14 @@ public class CodeTextControl : UndoableRichTextBox
             return;
         }
 
+        // Shift and the wheel, as browsers do: RichEdit would scroll up or down
+        if (m.Msg == WM_MOUSEWHEEL && ((long)m.WParam & (MK_SHIFT | MK_CONTROL)) == MK_SHIFT)
+        {
+            ScrollSideways((short)((long)m.WParam >> 16));
+
+            return;
+        }
+
         base.WndProc(ref m);
 
         switch (m.Msg)
@@ -323,6 +335,29 @@ public class CodeTextControl : UndoableRichTextBox
                 _gutter.Invalidate();
                 break;
         }
+    }
+
+    // As far as the wheel scrolls up or down for the same turn, right when turned towards the user
+    private void ScrollSideways(int delta)
+    {
+        int lines = SystemInformation.MouseWheelScrollLines is > 0 and int set ? set : 3;
+        var scroll = default(POINT);
+
+        _ = User32.SendMessage(Handle, User32.EM_GETSCROLLPOS, 0, ref scroll);
+
+        // RichEdit would go on past the end of the longest line
+        var bar = new SCROLLINFO
+        {
+            Size = (uint)Marshal.SizeOf<SCROLLINFO>(),
+            Mask = User32.SIF_RANGE | User32.SIF_PAGE,
+        };
+        int furthest = User32.GetScrollInfo(Handle, User32.SB_HORZ, ref bar)
+            ? Math.Max(0, bar.Max - Math.Max(0, (int)bar.Page - 1))
+            : 0;
+
+        scroll.X = Math.Clamp(scroll.X - (delta * lines * ShownFont.Height / WheelNotch), 0, furthest);
+        _ = User32.SendMessage(Handle, User32.EM_SETSCROLLPOS, 0, ref scroll);
+        InvalidateMarks();
     }
 
     protected override void OnHandleCreated(EventArgs e)

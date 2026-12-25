@@ -1029,6 +1029,22 @@ public partial class User32
     [LibraryImport("user32.dll", EntryPoint = "SendMessageW")]
     public static partial nint SendMessage(nint hWnd, uint msg, nint wParam, ref FORMATRANGE lParam);
 
+    /// <summary>The horizontal scroll bar, for <see cref="GetScrollInfo" />.</summary>
+    public const int SB_HORZ = 0;
+
+    /// <summary>Reads a scroll bar's range.</summary>
+    public const uint SIF_RANGE = 0x0001;
+
+    /// <summary>Reads a scroll bar's page: how much shows at once.</summary>
+    public const uint SIF_PAGE = 0x0002;
+
+    /// <summary>What <see cref="SCROLLINFO.Mask" /> asks of a window's scroll bar.</summary>
+    /// <param name="bar"><see cref="SB_HORZ" />, or 1 for the vertical one.</param>
+    /// <returns>Whether anything was read: not when the window has no such bar.</returns>
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool GetScrollInfo(nint hWnd, int bar, ref SCROLLINFO info);
+
     /// <summary>Where the window will be painted next, in client coordinates.</summary>
     /// <param name="erase">Whether to erase the background there first.</param>
     /// <returns>Whether there's anything to paint; the rectangle is empty when not.</returns>
